@@ -1,5 +1,8 @@
 # DotJazz
 
+**▶ Try it in your browser: [DotJazz Studio](https://shy-doge.github.io/DotJazz/)**
+— the web configurator, no install (Chrome or Edge only; needs WebHID).
+
 Reverse-engineered **Ajazz keyboard protocols in C#** — RGB effects, key remapping,
 response level / sleep timer, time sync, and GIF upload to the small status screens
 some models carry. No official SDK, no vendor software: every byte here was derived
