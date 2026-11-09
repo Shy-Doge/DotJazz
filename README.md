@@ -1,2 +1,118 @@
 # DotJazz
- Ajazz Keyboard protocols implemented on C#
+
+Reverse-engineered **Ajazz keyboard protocols in C#** — RGB effects, key remapping,
+response level / sleep timer, time sync, and GIF upload to the small status screens
+some models carry. No official SDK, no vendor software: every byte here was derived
+from USB traffic captures and cross-checked against real hardware.
+
+The repo ships three things:
+
+| Component | What it is |
+|---|---|
+| **`DotJazz.Core`** | The actual project: protocol implementation, keyboard models, GIF→RGB565 conversion, TOML config. Backend-agnostic — it talks to HID through small interfaces. |
+| **`DotJazz` (CLI)** | Console app on the native HidSharp backend. Applies `config.toml` (with hot reload) and uploads GIFs (`DotJazz gif anim.gif`). |
+| **`DotJazz.Blazor`** | A browser studio (Blazor WASM + WebHID). Its reason to exist is to prove `DotJazz.Core` is genuinely backend-agnostic: **the same Core code runs unmodified in the browser**, driving the keyboard through `navigator.hid` instead of HidSharp. |
+
+```mermaid
+flowchart LR
+    HS["DotJazz.HidSharp<br/>(native USB backend)"] --> CORE["DotJazz.Core<br/>protocols · keyboard models<br/>GIF → RGB565 · TOML config"]
+    WH["DotJazz.WebHid<br/>(browser WebHID backend)"] --> CORE
+    CORE --> CLI["DotJazz CLI<br/>config.toml + hot reload"]
+    CORE --> BLZ["DotJazz.Blazor<br/>browser studio (WASM)"]
+```
+
+## Supported keyboards
+
+> ⚠️ **Verification status:** implementations exist for every model below and
+> they should all work, but everything has **only been confirmed on real
+> hardware for the AK980 Pro in wired (USB) mode**. The others are built from
+> USB captures and the vendor layout file — treat them as likely-working, not
+> proven.
+
+The AK980 Pro is **one keyboard with three ways to talk to the PC** — a
+physical switch selects **USB cable**, **2.4 GHz dongle**, or **Bluetooth**.
+They enumerate as different devices, hence separate entries below. Only the
+**USB cable path is confirmed**.
+
+| Model | Connection | VID:PID | Usage page | Protocol | RGB | Remap | Resp. level | GIF screen | Verified |
+|---|---|---|---|---|---|---|---|---|---|
+| AK980 Pro | USB cable | `0C45:8009` | `FF13` (+ aux `FF68`) | Standard | ✅ | ✅ | ✅ | 240×135, 140 frames | ✅ |
+| AK980 Pro | 2.4 GHz dongle | `0C45:FEFE` | `FF60` | Standard | ✅ | — | ✅ | 240×135 (GIF not yet enabled) | ❌ |
+| AK980 Pro | Bluetooth | — | — | — | — | — | — | — | ❌ (not implemented) |
+| AK820 | USB | `320F:505B` | `FF1C` | Direct | ✅ | — | — | 320×240 | ❌ |
+| AK35I | USB | `0C45:8009` | `FF13` | Standard | ✅ | — | — | — | ❌ |
+| F75 Max | USB | `0C45:800A` | `FF13` | Standard | ✅ | — | — | — | ❌ |
+
+Adding a model = one small class declaring VID/PID, usage page and a feature
+bitmask — see [docs/keyboards.md](docs/keyboards.md).
+
+## Quick start — CLI
+
+```bash
+cd DotJazz
+dotnet build -c Release
+cp config.example.toml config.toml   # edit to taste
+dotnet run --project DotJazz -c Release
+```
+
+The app applies your `[keyboards.<id>]` settings and then hot-reloads
+`config.toml` on change — no restart needed. To push an animation to a
+keyboard with a screen:
+
+```bash
+dotnet run --project DotJazz -c Release -- gif /path/to/animation.gif
+```
+
+**Linux:** HID access needs `rw` on `/dev/hidrawN`. Either run as root or add
+a udev rule:
+
+```
+# /etc/udev/rules.d/99-ajazz.rules
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="320f", MODE="0666"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", MODE="0666"
+```
+
+```bash
+sudo udevadm control --reload-rules && sudo udevadm trigger
+```
+
+## Quick start — browser studio
+
+Chrome or Edge only (WebHID is not implemented in Firefox/Safari).
+
+```bash
+cd DotJazz
+dotnet run --project DotJazz.Blazor
+# open http://localhost:5000, click "Connect Device", pick your keyboard
+```
+
+Everything runs client-side — GIF decoding included. Nothing ever leaves the
+browser except HID reports.
+
+## Protocol documentation
+
+The reverse-engineered wire format lives in [`docs/`](docs/README.md):
+
+- [Conventions & overview](docs/README.md)
+- [Standard protocol (framing)](docs/standard-protocol.md) — BEGIN/CMD/DATA/SAVE/FINISH + ACK
+- [Direct protocol](docs/direct-protocol.md) — unframed writes (AK820)
+- [RGB](docs/rgb.md) — effect code tables, payload layout, speed inversion
+- [Key remap](docs/key-remap.md) — the 0x11 table upload and slot math
+- [GIF upload](docs/gif-upload.md) — RGB565 frames over the aux collection
+- [System commands](docs/system-commands.md) — response level, sleep timer, time sync
+- [Keyboards & registry](docs/keyboards.md) — model matrix, matching, adding models
+- [`rgb-keyboard-ak980.xml`](docs/rgb-keyboard-ak980.xml) — vendor layout file the
+  key-index mapping was transcribed from
+
+## License
+
+MIT — see [LICENSE](LICENSE). Third-party dependencies and the vendored
+vendor layout file are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+## Disclaimer
+
+This is unofficial, reverse-engineered tooling, confirmed on an AK980 Pro
+(wired) only — other models are implemented from captures but unproven.
+Sending undocumented HID reports to any device always carries some risk.
+Use at your own risk; and don't blame the keyboard if a firmware update
+changes everything.
