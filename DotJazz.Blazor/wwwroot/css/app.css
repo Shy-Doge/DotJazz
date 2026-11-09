@@ -1,0 +1,887 @@
+:root{
+  color-scheme:dark;
+  --bg-0:#000;
+  --bg-1:#0f1012;
+  --bg-2:#161719;
+  --panel:#17191c;
+  --panel-edge:#26292e;
+  --deck:#212327;
+  --key-top:#3c3f45;
+  --key-bottom:#232529;
+  --key-edge:#131417;
+  --ink-0:#eceef0;
+  --ink-1:#a7acb3;
+  --ink-2:#6d7278;
+  /* semantic surfaces — every previously-hardcoded dark goes through one of
+     these so the html.light block below can flip the whole UI. */
+  --surface:#0c0d0e;
+  --input:#101113;
+  --line:#1e2023;
+  --hover:#141517;
+  --track:#1c1e21;
+  --glass:rgba(12,13,15,.55);
+  --glass-modal:rgba(16,17,19,.66);
+  --overlay:rgba(8,9,10,.72);
+  --header-grad:linear-gradient(180deg, #0a0b0c 0%, #000 100%);
+  --deck-grad:linear-gradient(180deg, #1c1e21 0%, #131416 100%);
+  --navkey-grad:linear-gradient(180deg, #3a3d44 0%, #202226 100%);
+  --connect-grad:linear-gradient(180deg, #1d1f23 0%, #131416 100%);
+  --legend-shadow:0 1px 2px rgba(0,0,0,.85), 0 0 1px rgba(0,0,0,.6);
+  /* Ajazz brand red is the default accent; Home.razor overrides these on
+     :root with the selected effect color once a keyboard is connected. */
+  --brand-red:#e10600;
+  --steel:#e10600;
+  --steel-dim:#6e1216;
+  --accent:#e10600;
+  --danger:#b3564a;
+  --radius-key:6px;
+  --unit: 46px;
+  --gap: 6px;
+}
+
+/* Light mode (toggled by DotJazzTheme.setLight, persisted in settings).
+   html.light (0,1,1) outranks :root (0,1,0) for the variables; the accent
+   (--steel) is intentionally NOT overridden — brand red works on both.
+   The #theme-vars inline style still wins for --steel, which is desired. */
+html.light{
+  color-scheme:light;
+  --bg-0:#e9ebee;
+  --bg-1:#f4f5f7;
+  --bg-2:#eceef1;
+  --panel:#ffffff;
+  --panel-edge:#c9cdd3;
+  --deck:#dfe2e6;
+  --key-top:#ffffff;
+  --key-bottom:#dde0e4;
+  --key-edge:#b4b9c1;
+  --ink-0:#1b1d21;
+  --ink-1:#4c5158;
+  --ink-2:#8b9199;
+  --surface:#ffffff;
+  --input:#f1f2f4;
+  --line:#d8dbe0;
+  --hover:#e6e8ec;
+  --track:#d8dbe0;
+  --glass:rgba(255,255,255,.62);
+  --glass-modal:rgba(255,255,255,.74);
+  --overlay:rgba(24,26,30,.32);
+  --header-grad:linear-gradient(180deg, #ffffff 0%, #f0f1f3 100%);
+  --deck-grad:linear-gradient(180deg, #e8eaed 0%, #cfd2d7 100%);
+  --navkey-grad:linear-gradient(180deg, #f4f5f7 0%, #d9dce1 100%);
+  --connect-grad:linear-gradient(180deg, #ffffff 0%, #e9ebee 100%);
+  --legend-shadow:0 1px 1px rgba(255,255,255,.8), 0 0 1px rgba(255,255,255,.6);
+  --danger:#a34234;
+}
+html.light body{
+  background:
+          url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26'%3E%3Cpath d='M13 10.5v5M10.5 13h5' stroke='rgba(20,24,30,.10)' stroke-width='1'/%3E%3C/svg%3E") 0 0 / 26px 26px repeat,
+          radial-gradient(ellipse 1200px 600px at 20% -10%, #ffffff 0%, transparent 60%),
+          radial-gradient(ellipse 1000px 700px at 90% 110%, #e4e7ea 0%, transparent 55%),
+          var(--bg-0);
+}
+html.light .deck{
+  box-shadow:
+          0 1px 0 rgba(255,255,255,.7) inset,
+          0 30px 60px -25px rgba(35,40,48,.35),
+          0 0 0 1px var(--line);
+}
+/* Backlight legends read as ink on the light caps; the glow halo still tints. */
+html.light .key .legend{ color:var(--ink-1); }
+/* The green "connected" chip needs darker fills on white to keep contrast. */
+html.light .connect-btn.connected{
+  background:linear-gradient(180deg, #d9f2e2 0%, #c2e6d1 100%);
+  border-color:#8cc7a5; color:#1d7a44;
+}
+html.light .btn-primary:hover:not(:disabled){ color:var(--steel); }
+html.light .btn-danger:hover:not(:disabled){ color:#c0392b; }
+
+*{box-sizing:border-box; margin:0; padding:0;}
+
+html, body{ height:100%; }
+
+/* Blazor renders header/.workspace inside #app, so the flex column that
+   lets .workspace take the remaining height (and <aside> scroll internally)
+   has to live here, not just on body. flex:1 (not height:100%) so the
+   compat banners above #app shrink it instead of overflowing the page. */
+#app{
+  flex:1;
+  min-height:0;
+  display:flex;
+  flex-direction:column;
+  overflow:hidden;
+}
+
+/* Locked to viewport height so only <aside> scrolls internally, not the
+   whole page (the page-level scrollbar bug). */
+body{
+  background:
+          url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26'%3E%3Cpath d='M13 10.5v5M10.5 13h5' stroke='rgba(255,255,255,.065)' stroke-width='1'/%3E%3C/svg%3E") 0 0 / 26px 26px repeat,
+          radial-gradient(ellipse 1200px 600px at 20% -10%, #0b0c0d 0%, transparent 60%),
+          radial-gradient(ellipse 1000px 700px at 90% 110%, #090a0b 0%, transparent 55%),
+          var(--bg-0);
+  color:var(--ink-0);
+  font-family:'Inter', sans-serif;
+  height:100vh;
+  display:flex;
+  flex-direction:column;
+  overflow:hidden;
+}
+
+.boot-loading{ padding:40px; color:var(--ink-2); font-family:'JetBrains Mono', monospace; }
+
+/* ============ COMPAT BANNERS (browser / Linux udev) ============ */
+/* Static markup in index.html, revealed by DotJazzCompat.init() before
+   Blazor boots. Amber warning bar above the header; #app's flex:1 keeps
+   the deck fully visible underneath. */
+.compat-banner{
+  display:flex; align-items:flex-start; gap:10px; flex-shrink:0;
+  padding:9px 16px;
+  font-size:11.5px; line-height:1.55; color:var(--ink-1);
+  background:linear-gradient(180deg, rgba(225,6,0,.14), rgba(225,6,0,.06));
+  border-bottom:1px solid rgba(225,6,0,.5);
+}
+.compat-banner[hidden]{ display:none; }   /* beats the UA [hidden] rule vs display:flex */
+.compat-banner > svg{ flex-shrink:0; margin-top:2px; color:#e0563f; }
+.compat-banner strong{ color:#ff8577; font-weight:600; }
+html.light .compat-banner strong{ color:#b3261a; }
+html.light .compat-banner > svg{ color:#c0392b; }
+.compat-body{ flex:1; min-width:0; }
+.compat-actions{
+  flex-shrink:0; display:flex; align-items:center; gap:8px; margin-top:1px;
+}
+.compat-mute{
+  background:none; border:1px solid var(--line); border-radius:4px;
+  font-family:'JetBrains Mono', monospace; font-size:9.5px; letter-spacing:.04em;
+  color:var(--ink-2); padding:3px 8px; cursor:pointer; white-space:nowrap;
+  transition:.15s;
+}
+.compat-mute:hover{ color:var(--ink-0); border-color:var(--ink-2); }
+.compat-banner code, .compat-note code{
+  font-family:'JetBrains Mono', monospace; font-size:.92em;
+  color:var(--ink-0); background:var(--input);
+  border:1px solid var(--line); border-radius:3px; padding:1px 4px;
+  /* chips must wrap inside the narrow settings modal — nowrap let the long
+     sudo command punch straight through the note border */
+  overflow-wrap:anywhere;
+}
+.compat-code{
+  display:flex; align-items:flex-start; gap:8px; margin-top:7px;
+  background:var(--input); border:1px solid var(--line); border-radius:5px;
+  padding:7px 9px;
+}
+.compat-code pre{
+  flex:1; min-width:0;
+  font-family:'JetBrains Mono', monospace; font-size:10.5px; line-height:1.65;
+  color:var(--ink-0);
+  /* wrap long rules instead of scrolling them out of the box */
+  white-space:pre-wrap; overflow-wrap:anywhere;
+}
+.compat-copy{
+  flex-shrink:0;
+  font-family:'JetBrains Mono', monospace; font-size:10px;
+  color:var(--ink-1); background:var(--hover);
+  border:1px solid var(--line); border-radius:4px; padding:3px 9px; cursor:pointer;
+  transition:.15s;
+}
+.compat-copy:hover{ color:var(--ink-0); border-color:var(--ink-2); }
+.compat-close{
+  flex-shrink:0; background:none; border:none; cursor:pointer;
+  color:var(--ink-2); font-size:12px; line-height:1; padding:2px 3px;
+}
+.compat-close:hover{ color:var(--ink-0); }
+
+/* Once relocated into the stage (mover script in index.html), the banners
+   become a floating card stack above the deck instead of a page-wide bar.
+   The slot itself is click-through; the cards are not. */
+#compat-slot{
+  position:absolute; top:14px; left:50%; transform:translateX(-50%);
+  width:min(780px, calc(100% - 48px));
+  display:flex; flex-direction:column; gap:8px;
+  z-index:6; pointer-events:none;
+}
+#compat-slot .compat-banner{
+  position:relative;
+  border:1px solid rgba(225,6,0,.5); border-radius:8px;
+  box-shadow:0 14px 34px -14px rgba(0,0,0,.65);
+  backdrop-filter:blur(6px);
+  pointer-events:auto;
+}
+
+/* Dismissed warnings re-shown inside the Saved Settings modal. */
+.compat-notes{ margin-top:16px; display:flex; flex-direction:column; gap:8px; }
+.compat-notes-title{
+  font-family:'JetBrains Mono', monospace; font-size:9.5px;
+  letter-spacing:.12em; text-transform:uppercase; color:#e0563f;
+}
+html.light .compat-notes-title{ color:#b3261a; }
+.compat-note{
+  font-size:11px; line-height:1.55; color:var(--ink-1);
+  background:linear-gradient(180deg, rgba(225,6,0,.12), rgba(225,6,0,.05));
+  border:1px solid rgba(225,6,0,.45); border-radius:6px; padding:8px 10px;
+}
+.compat-note strong{ color:#ff8577; font-weight:600; }
+html.light .compat-note strong{ color:#b3261a; }
+
+/* ---------- HEADER ---------- */
+header{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:22px 36px;
+  border-bottom:1px solid var(--line);
+  background:var(--header-grad);
+}
+.brand{ display:flex; align-items:center; gap:14px; }
+.brand-mark{
+  width:34px; height:34px;
+  border-radius:8px;
+  background:linear-gradient(135deg, color-mix(in srgb, var(--steel) 80%, #000), color-mix(in srgb, var(--steel) 45%, #000));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.15), 0 0 18px color-mix(in srgb, var(--steel) 45%, transparent);
+  position:relative;
+}
+.brand-mark::after{
+  content:"";
+  position:absolute; inset:9px;
+  border-radius:3px;
+  background:repeating-linear-gradient(90deg, color-mix(in srgb, var(--steel) 30%, #fff) 0 2px, transparent 2px 5px);
+  opacity:.8;
+}
+.brand h1{
+  font-family:'Chakra Petch', sans-serif;
+  font-size:20px; letter-spacing:2px; font-weight:700; color:var(--ink-0);
+}
+.brand span{ color:var(--steel); }
+.brand small{
+  display:block;
+  font-family:'JetBrains Mono', monospace;
+  font-size:10px; letter-spacing:1.5px; color:var(--ink-2); margin-top:2px;
+}
+.status-pill{
+  display:flex; align-items:center; gap:8px;
+  font-family:'JetBrains Mono', monospace;
+  font-size:11px; letter-spacing:1px; color:var(--ink-2);
+  padding:8px 14px; border:1px solid var(--line); border-radius:20px; background:var(--surface);
+}
+
+/* Header right side: GitHub + settings icon buttons next to the status pill */
+.header-actions{ display:flex; align-items:center; gap:10px; }
+.icon-btn{
+  display:flex; align-items:center; justify-content:center;
+  width:34px; height:34px; border-radius:50%;
+  border:1px solid var(--line); background:var(--surface); color:var(--ink-2);
+  cursor:pointer; transition:.15s; text-decoration:none;
+}
+.icon-btn:hover{ color:var(--ink-0); border-color:var(--steel-dim); transform:rotate(15deg); }
+a.icon-btn:hover{ transform:none; color:var(--steel); border-color:var(--steel-dim); }
+.status-dot{
+  width:7px; height:7px; border-radius:50%;
+  background:var(--danger); box-shadow:0 0 8px rgba(179,86,74,.7); transition:.3s;
+}
+.status-pill.on .status-dot{ background:#5fd08a; box-shadow:0 0 8px rgba(95,208,138,.8); }
+
+/* ---------- MAIN LAYOUT ---------- */
+/* min-height:0 lets .stage/aside's own overflow rules actually take effect
+   instead of growing body past the viewport. */
+.workspace{ display:flex; flex:1; gap:0; min-height:0; }
+
+/* ---------- STAGE (keyboard area) ---------- */
+.stage{
+  flex:1; display:flex; align-items:center; justify-content:center;
+  padding:50px 30px; position:relative;
+  overflow:auto;
+  min-height:0;
+}
+.stage::before{ display:none; } /* + grid moved to body so glass panels show it */
+
+.deck{
+  background: var(--deck-grad);
+  border-radius:18px;
+  padding:34px 30px 40px;
+  box-shadow:
+          0 1px 0 rgba(255,255,255,.04) inset,
+          0 40px 80px -20px rgba(0,0,0,.7),
+          0 0 0 1px var(--line);
+  position:relative;
+}
+.deck-label{
+  /* Absolutely placed in the empty deck space right above the numpad block
+     (level with the F-key row), not on a row above the whole keyboard. */
+  position:absolute; top:50px; right:30px; margin:0;
+  display:flex; align-items:center; gap:14px;
+  font-family:'JetBrains Mono', monospace; font-size:10px; letter-spacing:2px;
+  color:var(--ink-2); text-transform:uppercase;
+}
+.deck-label .live-tag{ color:var(--steel); display:flex; align-items:center; gap:6px; }
+.live-tag::before{
+  content:""; width:6px;height:6px;border-radius:50%;
+  background:var(--steel); box-shadow:0 0 6px var(--steel);
+  animation:blink 1.6s infinite ease-in-out;
+}
+@keyframes blink{ 50%{opacity:.25;} }
+
+#keyboard{ display:flex; flex-direction:column; gap:var(--gap); }
+.krow{ display:flex; gap:var(--gap); }
+.kgap{ width:28px; }
+
+.key{
+  position:relative;
+  width:var(--unit); height:var(--unit);
+  border-radius:var(--radius-key);
+  background: linear-gradient(180deg, var(--key-top) 0%, var(--key-bottom) 100%);
+  border:1px solid var(--key-edge);
+  box-shadow:
+          inset 0 1px 0 rgba(255,255,255,.08),
+          inset 0 -2px 3px rgba(0,0,0,.35),
+          0 3px 0 var(--key-edge),
+          0 5px 8px rgba(0,0,0,.45),
+          0 0 calc(14px * var(--key-glow, 0)) var(--key-glow-color, transparent);
+  display:flex; align-items:flex-end; justify-content:flex-start;
+  padding:6px 0 5px 8px;
+  font-family:'JetBrains Mono', monospace; font-size:11px; font-weight:500;
+  color:var(--ink-1); cursor:pointer;
+  -webkit-user-select:none; user-select:none;
+  transition:transform .06s ease, box-shadow .06s ease;
+  overflow:hidden; flex-shrink:0;
+}
+.key .legend{ position:relative; z-index:3; pointer-events:none; }
+
+/* Live key-press animation: WebHid.startKeyTap toggles .pressed from the
+   keyboard's boot reports; the pointerdown listener in index.html toggles
+   .click-pressed so clicking a preview key depresses it too (separate class
+   so a mouse release can't cancel a physically-held key). The cap sinks and
+   its bottom edge collapses — same trick as a real switch — while the
+   backlight flares. */
+.key.pressed,
+.key.click-pressed{
+  transform:translateY(3px);
+  box-shadow:
+          inset 0 1px 0 rgba(255,255,255,.08),
+          inset 0 -1px 2px rgba(0,0,0,.45),
+          0 0 0 var(--key-edge),
+          0 1px 3px rgba(0,0,0,.45),
+          0 0 calc(22px * var(--key-glow, 0)) var(--key-glow-color, transparent);
+  filter:brightness(1.25);
+}
+
+/* Hover tooltip (key name + remap target). A single fixed-position element
+   appended to <body> by the delegated listener in index.html — a ::after
+   inside the key would be eaten by .key's overflow:hidden, which the
+   underglow needs clipped. */
+.key-tip{
+  position:fixed; z-index:1000;
+  background:var(--surface); border:1px solid var(--panel-edge);
+  color:var(--ink-0); font-family:'JetBrains Mono', monospace;
+  font-size:10px; font-weight:500; letter-spacing:.5px;
+  padding:4px 9px; border-radius:6px; white-space:nowrap;
+  box-shadow:0 4px 12px rgba(0,0,0,.55);
+  opacity:0; pointer-events:none; transition:opacity .12s ease;
+}
+.key-tip.show{ opacity:1; }
+.key.small-legend{ font-size:9.5px; }
+
+.key .glow{
+  /* Backlight seen THROUGH the cap: light bleeds in from the bottom edge,
+     the cap surface itself stays dark. */
+  position:absolute; inset:0; border-radius:var(--radius-key);
+  background: radial-gradient(130% 100% at 50% 118%, var(--key-color, transparent) 0%, transparent 62%);
+  opacity: calc(var(--key-glow, 0) * .8);
+  z-index:1;
+  transition: opacity .08s linear;
+}
+.key .underglow{
+  /* the pool of light on the deck under the key */
+  position:absolute; left:6%; right:6%; bottom:-9px; height:16px;
+  border-radius:50%;
+  background: var(--key-color, transparent);
+  opacity: calc(var(--key-glow, 0) * 0.9);
+  filter: blur(7px); z-index:0; pointer-events:none;
+}
+/* halo in the gaps between caps */
+
+/* legends lit by the backlight (falls back to the unlit ink when no color is set) */
+.key .legend{
+  color: var(--key-color, var(--ink-1));
+  text-shadow: var(--legend-shadow),
+      0 0 calc(7px * var(--key-glow, 0)) var(--key-glow-color, transparent);
+  transition: color .08s linear;
+}
+
+/* ---- Effect preview animations (classes set on #keyboard from the UI) ---- */
+/* Static needs nothing: the bottom-bleed glow + lit legend is the effect. */
+
+/* Rainbow: every layer is a fixed red that hue-rotates over time; the
+   per-key --fx-hue offset (set in Home.razor from the key's position)
+   staggers each key's phase, so one continuous rainbow spans the keyboard
+   and sweeps. (A per-key sliding gradient looked like N separate rainbows.) */
+#keyboard.fx-spectrum .key .glow{
+  background: radial-gradient(130% 100% at 50% 118%, #f55 0%, transparent 62%);
+  animation: fx-hue var(--fx-speed, 3s) linear infinite;
+}
+#keyboard.fx-spectrum .key .underglow{
+  background: #f55;
+  animation: fx-hue-under var(--fx-speed, 3s) linear infinite;
+}
+#keyboard.fx-spectrum .key .legend{
+  color:#f55;
+  animation: fx-hue var(--fx-speed, 3s) linear infinite;
+}
+@keyframes fx-hue{
+  from{ filter: hue-rotate(var(--fx-hue, 0deg)); }
+  to  { filter: hue-rotate(calc(var(--fx-hue, 0deg) + 360deg)); }
+}
+@keyframes fx-hue-under{
+  from{ filter: blur(7px) hue-rotate(var(--fx-hue, 0deg)); }
+  to  { filter: blur(7px) hue-rotate(calc(var(--fx-hue, 0deg) + 360deg)); }
+}
+
+#keyboard.fx-breath .key .glow{
+  animation: fx-breath-pulse var(--fx-speed, 3s) ease-in-out infinite;
+}
+#keyboard.fx-breath .key .legend{
+  animation: fx-breath-legend var(--fx-speed, 3s) ease-in-out infinite;
+}
+@keyframes fx-breath-pulse{
+  0%, 100%{ opacity: calc(var(--key-glow, 0) * .1); }
+  50%     { opacity: calc(var(--key-glow, 0) * .8); }
+}
+@keyframes fx-breath-legend{
+  0%, 100%{ opacity: .15; }
+  50%     { opacity: 1; }
+}
+
+/* Wave/ripple: pulse staggered across each row so it sweeps. */
+#keyboard.fx-wave .key .glow,
+#keyboard.fx-ripple .key .glow{
+  animation: fx-wave-pulse var(--fx-speed, 3s) ease-in-out infinite;
+}
+#keyboard.fx-wave .key .legend,
+#keyboard.fx-ripple .key .legend{
+  animation: fx-wave-legend var(--fx-speed, 3s) ease-in-out infinite;
+}
+#keyboard.fx-wave .krow .key:nth-child(4n+2) .glow, #keyboard.fx-wave .krow .key:nth-child(4n+2) .legend,
+#keyboard.fx-ripple .krow .key:nth-child(4n+2) .glow, #keyboard.fx-ripple .krow .key:nth-child(4n+2) .legend{ animation-delay: calc(var(--fx-speed, 3s) * .12); }
+#keyboard.fx-wave .krow .key:nth-child(4n+3) .glow, #keyboard.fx-wave .krow .key:nth-child(4n+3) .legend,
+#keyboard.fx-ripple .krow .key:nth-child(4n+3) .glow, #keyboard.fx-ripple .krow .key:nth-child(4n+3) .legend{ animation-delay: calc(var(--fx-speed, 3s) * .24); }
+#keyboard.fx-wave .krow .key:nth-child(4n+4) .glow, #keyboard.fx-wave .krow .key:nth-child(4n+4) .legend,
+#keyboard.fx-ripple .krow .key:nth-child(4n+4) .glow, #keyboard.fx-ripple .krow .key:nth-child(4n+4) .legend{ animation-delay: calc(var(--fx-speed, 3s) * .36); }
+/* Ripple reads right-to-left, matching the direction toggle's twin effect. */
+#keyboard.fx-ripple .krow .key:nth-child(4n+1) .glow, #keyboard.fx-ripple .krow .key:nth-child(4n+1) .legend{ animation-delay: calc(var(--fx-speed, 3s) * .36); }
+#keyboard.fx-ripple .krow .key:nth-child(4n+2) .glow, #keyboard.fx-ripple .krow .key:nth-child(4n+2) .legend{ animation-delay: calc(var(--fx-speed, 3s) * .24); }
+#keyboard.fx-ripple .krow .key:nth-child(4n+3) .glow, #keyboard.fx-ripple .krow .key:nth-child(4n+3) .legend{ animation-delay: calc(var(--fx-speed, 3s) * .12); }
+#keyboard.fx-ripple .krow .key:nth-child(4n+4) .glow, #keyboard.fx-ripple .krow .key:nth-child(4n+4) .legend{ animation-delay: 0s; }
+@keyframes fx-wave-pulse{
+  0%, 100%{ opacity: calc(var(--key-glow, 0) * .2); }
+  45%     { opacity: calc(var(--key-glow, 0) * .8); }
+}
+@keyframes fx-wave-legend{
+  0%, 100%{ opacity: .3; }
+  45%     { opacity: 1; }
+}
+
+.key.accent-nav{ background:var(--navkey-grad); }
+
+.w-1{ width:var(--unit); }
+.w-1_25{ width:calc(var(--unit) * 1.25 + var(--gap) * 0.25); }
+.w-1_5{ width:calc(var(--unit) * 1.5 + var(--gap) * 0.5); }
+.w-1_75{ width:calc(var(--unit) * 1.75 + var(--gap) * 0.75); }
+.w-2{ width:calc(var(--unit) * 2 + var(--gap) * 1); }
+.w-2_25{ width:calc(var(--unit) * 2.25 + var(--gap) * 1.25); }
+.w-2_75{ width:calc(var(--unit) * 2.75 + var(--gap) * 1.75); }
+.w-6_25{ width:calc(var(--unit) * 6.25 + var(--gap) * 5.25); }
+
+/* Tall numpad keys (Enter, +) render via position:absolute inside a
+   normal-height .key-slot, so they visually overlap into the row below
+   WITHOUT stretching their own row's height (that stretching was the
+   "extra rows" bug — flex rows size to their tallest child by default). */
+.key-slot{
+  position:relative;
+  flex-shrink:0;
+  width:var(--unit);
+  height:var(--unit);
+}
+.key.h-2{
+  position:absolute;
+  top:0; left:0; right:0;
+  height:calc(var(--unit) * 2 + var(--gap));
+  align-items:flex-end;
+  z-index:2;
+}
+
+/* ---------- SIDEBAR ---------- */
+aside{
+  width:340px; flex-shrink:0;
+  background:var(--glass);
+  backdrop-filter:blur(14px) saturate(1.15);
+  -webkit-backdrop-filter:blur(14px) saturate(1.15);
+  border-left:1px solid var(--line);
+  padding:26px 24px 30px;
+  overflow-y:auto;
+  min-height:0;
+  display:flex; flex-direction:column;
+}
+
+/* Pinned to the bottom of the sidebar when content is short; scrolls with
+   it when the sidebar overflows (margin-top:auto collapses to 0 there). */
+.sidebar-footer{ margin-top:auto; }
+.screen-actions{ display:flex; gap:8px; margin-bottom:8px; }
+.screen-actions .gif-upload-btn{ flex:1.2; margin-bottom:0; }
+.screen-actions .sync-clock-btn{ flex:1; padding:11px 8px; white-space:nowrap; }
+.panel-title{
+  font-family:'Chakra Petch', sans-serif; font-size:13px; letter-spacing:2px;
+  color:var(--ink-2); text-transform:uppercase; margin-bottom:16px;
+  display:flex; align-items:center; gap:8px;
+}
+.panel-title::before{ content:""; width:14px; height:2px; background:var(--steel-dim); }
+
+/* Collapsible sidebar sections. The grid-template-rows 1fr→0fr trick
+   animates height-to-zero without measuring content. .section-inner
+   needs overflow:hidden (it's the grid item that gets squeezed). */
+.panel-title.collapsible{ cursor:pointer; user-select:none; }
+.panel-title.collapsible:hover{ color:var(--ink-1); }
+.panel-title .chev{
+  margin-left:auto; flex-shrink:0; color:var(--ink-2);
+  transition:transform .18s ease;
+}
+.section.closed .panel-title .chev{ transform:rotate(-90deg); }
+.section-body{
+  display:grid; grid-template-rows:1fr;
+  transition:grid-template-rows .2s ease;
+}
+.section.closed .section-body{ grid-template-rows:0fr; }
+.section-inner{ overflow:hidden; min-height:0; }
+
+.connect-btn{
+  width:100%; padding:14px 16px; border-radius:10px;
+  border:1px solid var(--panel-edge);
+  background:var(--connect-grad);
+  color:var(--ink-0);
+  font-family:'Chakra Petch', sans-serif; font-size:14px; font-weight:600; letter-spacing:1px;
+  cursor:pointer; display:flex; align-items:center; justify-content:center; gap:10px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 4px 12px rgba(0,0,0,.3);
+  transition:.15s; margin-bottom:28px;
+}
+.connect-btn:hover{ border-color:var(--steel-dim); color:var(--steel); }
+.connect-btn:disabled{ opacity:.6; cursor:progress; }
+.connect-btn.connected{
+  background:linear-gradient(180deg, #234533 0%, #17281e 100%);
+  border-color:#2f5a3f; color:#7fe0a2;
+}
+.connect-btn .dot{ width:8px; height:8px; border-radius:50%; background:var(--danger); }
+.connect-btn.connected .dot{ background:#5fd08a; box-shadow:0 0 8px rgba(95,208,138,.8); }
+
+.field{ margin-bottom:22px; }
+.field label{
+  display:flex; justify-content:space-between; align-items:center;
+  font-size:11.5px; color:var(--ink-1); letter-spacing:.5px; margin-bottom:9px; font-weight:500;
+}
+.field label .val{
+  font-family:'JetBrains Mono', monospace; font-size:10.5px; color:var(--steel);
+  background:var(--input); padding:2px 8px; border-radius:5px; border:1px solid var(--line);
+}
+
+/* ---- Custom dropdown (Effect picker) ----
+   The native <select> popup is OS-drawn and can't be themed, so the toggle
+   is a button and the list a positioned panel. The backdrop is fixed, but
+   aside's backdrop-filter makes it the containing block — so it covers the
+   sidebar; clicks on the board close the menu via OnKeyClicked instead. */
+.dropdown{ position:relative; }
+.dropdown-toggle{
+  width:100%; display:flex; align-items:center; justify-content:space-between; gap:8px;
+  padding:11px 12px; border-radius:8px; border:1px solid var(--panel-edge);
+  background:var(--input); color:var(--ink-0);
+  font-family:'Inter', sans-serif; font-size:13px; text-align:left;
+  cursor:pointer; transition:.15s;
+}
+.dropdown-toggle:hover, .dropdown.open .dropdown-toggle{ border-color:var(--steel-dim); }
+.dropdown-toggle:focus{ outline:none; border-color:var(--steel-dim); }
+.dropdown-toggle .chev{ color:var(--ink-2); transition:transform .18s ease; flex-shrink:0; }
+.dropdown.open .dropdown-toggle .chev{ transform:rotate(180deg); }
+.dropdown-backdrop{ position:fixed; inset:0; z-index:90; }
+.dropdown-menu{
+  position:absolute; top:calc(100% + 6px); left:0; right:0; z-index:91;
+  background:var(--surface); border:1px solid var(--panel-edge); border-radius:9px;
+  box-shadow:0 14px 30px -8px rgba(0,0,0,.55);
+  padding:5px; max-height:250px; overflow-y:auto;
+  animation: dd-in .12s ease-out;
+}
+html.light .dropdown-menu{ box-shadow:0 14px 30px -10px rgba(35,40,48,.28); }
+@keyframes dd-in{ from{ opacity:0; transform:translateY(-4px); } to{ opacity:1; transform:none; } }
+.dropdown-item{
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  padding:9px 11px; border-radius:6px; cursor:pointer;
+  font-size:13px; color:var(--ink-1); transition:.1s;
+}
+.dropdown-item:hover{ background:var(--hover); color:var(--ink-0); }
+.dropdown-item.selected{ color:var(--steel); background:color-mix(in srgb, var(--steel) 10%, transparent); }
+.dropdown-item .tick{ flex-shrink:0; }
+
+/* Range sliders — --fill is now set inline per-slider from Razor code
+   (computed from the actual value), not a hardcoded CSS default. The old
+   `var(--fill,50%)` fallback meant every slider silently rendered at 50%
+   regardless of its real value. */
+input[type="range"]{
+  -webkit-appearance:none; width:100%; height:4px; border-radius:2px; background:var(--track); outline:none;
+}
+input[type="range"]::-webkit-slider-thumb{
+  -webkit-appearance:none; width:16px; height:16px; border-radius:50%;
+  background:linear-gradient(180deg, color-mix(in srgb, var(--steel) 55%, #fff), var(--steel));
+  box-shadow:0 0 0 3px color-mix(in srgb, var(--steel) 18%, transparent), 0 2px 4px rgba(0,0,0,.4);
+  cursor:pointer; margin-top:-6px;
+}
+input[type="range"]::-webkit-slider-runnable-track{
+  height:4px; border-radius:2px;
+  background:linear-gradient(90deg, var(--steel-dim) 0%, var(--steel-dim) var(--fill), var(--track) var(--fill));
+}
+input[type="range"]::-moz-range-thumb{
+  width:16px; height:16px; border-radius:50%; border:none;
+  background:linear-gradient(180deg, color-mix(in srgb, var(--steel) 55%, #fff), var(--steel)); cursor:pointer;
+}
+input[type="range"]::-moz-range-progress{
+  height:4px; border-radius:2px; background:var(--steel-dim);
+}
+
+.segmented{ display:flex; border:1px solid var(--panel-edge); border-radius:8px; overflow:hidden; }
+.segmented button{
+  flex:1; padding:9px 4px; background:var(--input); border:none; border-right:1px solid var(--panel-edge);
+  color:var(--ink-2); font-family:'JetBrains Mono', monospace; font-size:15px; cursor:pointer; transition:.15s;
+}
+.segmented button:last-child{ border-right:none; }
+.segmented button.active{ background:linear-gradient(180deg, color-mix(in srgb, var(--steel) 30%, var(--hover)), color-mix(in srgb, var(--steel) 20%, var(--input))); color:var(--steel); }
+.segmented button:hover:not(.active){ color:var(--ink-0); background:var(--hover); }
+
+.color-row{ display:flex; align-items:center; gap:12px; }
+input[type="color"]{
+  width:44px; height:34px; border-radius:8px; border:1px solid var(--panel-edge);
+  background:none; cursor:pointer; padding:0;
+}
+.color-row .hex{ font-family:'JetBrains Mono', monospace; font-size:12px; color:var(--ink-1); }
+
+hr.div{
+  border:none; height:1px;
+  background:linear-gradient(90deg, transparent, var(--line), transparent);
+  margin:26px 0;
+}
+
+.hint{ font-size:10.5px; color:var(--ink-2); line-height:1.5; margin-top:6px; }
+.error-hint{ color:var(--danger); }
+.btn-danger{ color:var(--danger); border-color:color-mix(in srgb, var(--danger) 40%, transparent); }
+.btn-danger:hover:not(:disabled){ color:#ff8577; border-color:var(--danger); }
+
+::-webkit-scrollbar{ width:8px; }
+::-webkit-scrollbar-track{ background:transparent; }
+::-webkit-scrollbar-thumb{ background:var(--line); border-radius:4px; }
+
+@media (max-width: 1000px){
+  /* Stacked layout: let the whole workspace scroll. aside is flex-shrink:0,
+     so once its content grew past the viewport it was clipped by the
+     page-level overflow:hidden with no way to reach it. */
+  .workspace{ flex-direction:column; overflow-y:auto; }
+  .stage{ flex:none; overflow:visible; }
+  aside{ width:100%; border-left:none; border-top:1px solid var(--line); overflow-y:visible; }
+  :root{ --unit:32px; --gap:4px; }
+}
+
+#blazor-error-ui {
+  background: #b3564a;
+  color: white;
+  bottom: 0;
+  box-shadow: 0 -1px 2px rgba(0,0,0,.2);
+  display: none;
+  left: 0;
+  padding: 0.6rem 1.25rem 0.7rem 1.25rem;
+  position: fixed;
+  width: 100%;
+  z-index: 1000;
+}
+#blazor-error-ui .dismiss { cursor: pointer; position: absolute; right: 0.75rem; top: 0.5rem; }
+
+/* ===================== MODALS (GIF upload + key remap) ===================== */
+
+.modal-overlay{
+  position:fixed; inset:0; z-index:200;
+  background:var(--overlay);
+  backdrop-filter: blur(3px);
+  display:flex; align-items:center; justify-content:center;
+  animation: fade-in .12s ease-out;
+}
+@keyframes fade-in{ from{ opacity:0; } to{ opacity:1; } }
+
+.modal{
+  width:min(420px, 92vw);
+  max-height:82vh; overflow:auto;
+  background:var(--glass-modal);
+  backdrop-filter:blur(20px) saturate(1.2);
+  -webkit-backdrop-filter:blur(20px) saturate(1.2);
+  border:1px solid var(--panel-edge);
+  border-radius:14px;
+  box-shadow: 0 30px 60px -15px rgba(0,0,0,.7), inset 0 1px 0 rgba(255,255,255,.04);
+  padding:22px 22px 24px;
+}
+.modal.modal-wide{ width:min(520px, 94vw); }
+
+.modal-header{
+  display:flex; align-items:center; justify-content:space-between;
+  margin-bottom:16px;
+}
+.modal-header h2{
+  font-family:'Chakra Petch', sans-serif; font-size:15px; letter-spacing:1.5px;
+  color:var(--ink-0); text-transform:uppercase;
+}
+.modal-close{
+  background:none; border:none; color:var(--ink-2); font-size:18px; line-height:1;
+  cursor:pointer; padding:4px 8px; border-radius:6px;
+}
+.modal-close:hover{ color:var(--ink-0); background:var(--hover); }
+
+/* ---- GIF dropzone ---- */
+.dropzone{
+  /* <label> is inline by default — without this the dashed border wraps
+     the inline text fragments instead of forming one box. */
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  position:relative;
+  border:1.5px dashed var(--panel-edge);
+  border-radius:12px;
+  padding:34px 18px;
+  text-align:center;
+  color:var(--ink-2);
+  font-family:'JetBrains Mono', monospace; font-size:11.5px; letter-spacing:.5px;
+  cursor:pointer;
+  transition:.15s;
+}
+.dropzone:hover, .dropzone.dragover{
+  border-color:var(--steel-dim);
+  background:color-mix(in srgb, var(--steel) 5%, transparent);
+  color:var(--steel);
+}
+.dropzone input[type="file"]{
+  position:absolute; inset:0; opacity:0; cursor:pointer;
+}
+.dropzone .dz-icon{ font-size:26px; margin-bottom:10px; display:block; }
+.dropzone .dz-hint{ margin-top:6px; color:var(--ink-2); font-size:10px; }
+
+.gif-preview{
+  display:flex; flex-direction:column; gap:10px;
+  margin-top:14px; padding:10px;
+  background:var(--surface); border:1px solid var(--line); border-radius:8px;
+}
+.gif-preview img{
+  width:100%; max-height:260px; object-fit:contain;
+  background:#000; border-radius:6px;
+  border:1px solid var(--panel-edge);
+}
+.gif-preview .meta{ font-family:'JetBrains Mono', monospace; font-size:11px; color:var(--ink-1); }
+.gif-preview .meta .fname{ color:var(--ink-0); display:block; margin-bottom:3px; word-break:break-all; }
+
+.progress-track{
+  height:6px; border-radius:3px; background:var(--line); overflow:hidden; margin-top:14px;
+}
+.progress-fill{
+  height:100%; border-radius:3px;
+  background:linear-gradient(90deg, var(--steel-dim), var(--steel));
+  transition:width .15s ease;
+}
+.progress-label{
+  display:flex; justify-content:space-between;
+  font-family:'JetBrains Mono', monospace; font-size:10.5px; color:var(--ink-2); margin-top:6px;
+}
+
+.modal-actions{ display:flex; gap:10px; margin-top:18px; }
+
+/* Settings modal: last-saved indicator + import label */
+.saved-stamp{
+  display:flex; align-items:center; gap:12px;
+  padding:12px 14px; border:1px solid var(--line); border-radius:10px;
+  background:var(--surface); color:var(--ink-1);
+  font-family:'JetBrains Mono', monospace; font-size:11.5px; line-height:1.55;
+}
+.saved-stamp small{ color:var(--ink-2); font-size:10px; }
+.stamp-dot{
+  width:9px; height:9px; border-radius:50%; flex-shrink:0;
+  background:var(--panel-edge);
+}
+.stamp-dot.fresh{ background:var(--steel); box-shadow:0 0 10px var(--steel-dim); }
+.import-btn{ position:relative; overflow:hidden; text-align:center; }
+.import-btn input[type="file"]{
+  position:absolute; inset:0; opacity:0; cursor:pointer;
+}
+.btn{
+  flex:1; padding:11px 14px; border-radius:9px; border:1px solid var(--panel-edge);
+  background:var(--input); color:var(--ink-1);
+  font-family:'Chakra Petch', sans-serif; font-size:12.5px; font-weight:600; letter-spacing:.5px;
+  cursor:pointer; transition:.15s;
+}
+.btn:hover:not(:disabled){ color:var(--ink-0); border-color:var(--steel-dim); }
+.btn:disabled{ opacity:.5; cursor:not-allowed; }
+.btn-primary{
+  background:linear-gradient(180deg, color-mix(in srgb, var(--steel) 32%, var(--hover)), color-mix(in srgb, var(--steel) 22%, var(--input)));
+  color:var(--steel); border-color:var(--steel-dim);
+}
+.btn-primary:hover:not(:disabled){ color:#cfe0ee; }
+
+/* ---- Key remap modal ---- */
+.remap-target{
+  display:flex; align-items:center; gap:10px;
+  padding:10px 12px; margin-bottom:14px;
+  background:var(--surface); border:1px solid var(--line); border-radius:8px;
+  font-family:'JetBrains Mono', monospace; font-size:11.5px; color:var(--ink-1);
+}
+.remap-target .key-chip{
+  min-width:34px; height:34px; padding:0 8px;
+  display:flex; align-items:center; justify-content:center;
+  background:linear-gradient(180deg, var(--key-top), var(--key-bottom));
+  border:1px solid var(--key-edge); border-radius:6px;
+  color:var(--ink-0); font-size:12px;
+}
+/* real keycap styling for the remap modal (reuses .key) */
+.remap-cap{
+  --unit:44px; width:44px; height:44px;
+  justify-content:center; align-items:center; padding:0;
+  font-size:10.5px; cursor:default;
+}
+.remap-cap .legend{ color:var(--ink-0); text-shadow:none; }
+.remap-cap.remap-to{ border-color:var(--steel-dim); }
+.remap-cap.remap-to .legend{ color:var(--steel); }
+.remap-cap.ghost{ opacity:.5; border-style:dashed; }
+.remap-arrow{ color:var(--steel); font-size:15px; }
+
+.search-input{
+  width:100%; padding:11px 14px; border-radius:9px; border:1px solid var(--panel-edge);
+  background:var(--input); color:var(--ink-0); font-family:'Inter', sans-serif; font-size:13px;
+  margin-bottom:10px;
+}
+.search-input:focus{ outline:none; border-color:var(--steel-dim); }
+
+.function-list{
+  max-height:260px; overflow-y:auto;
+  border:1px solid var(--line); border-radius:9px;
+  background:var(--surface);
+}
+.function-list .list-item{
+  display:flex; justify-content:space-between; align-items:center;
+  padding:10px 14px; cursor:pointer;
+  font-family:'JetBrains Mono', monospace; font-size:12px; color:var(--ink-1);
+  border-bottom:1px solid var(--line);
+  transition:.1s;
+}
+.function-list .list-item:last-child{ border-bottom:none; }
+.function-list .list-item:hover{ background:var(--hover); color:var(--ink-0); }
+.function-list .list-item.selected{ background:color-mix(in srgb, var(--steel) 12%, transparent); color:var(--steel); }
+.function-list .list-item .code{ color:var(--ink-2); font-size:10.5px; }
+.function-list .empty{ padding:18px; text-align:center; color:var(--ink-2); font-size:11.5px; }
+
+.key.remappable{ cursor:pointer; }
+.key.remappable:hover{ box-shadow: 0 0 0 2px var(--steel-dim), inset 0 1px 0 rgba(255,255,255,.08), inset 0 -2px 3px rgba(0,0,0,.35), 0 3px 0 var(--key-edge), 0 5px 8px rgba(0,0,0,.45); }
+.key.remapped::after{
+  content:""; position:absolute; top:3px; right:3px;
+  width:5px; height:5px; border-radius:50%;
+  background:var(--steel); box-shadow:0 0 4px var(--steel); z-index:4;
+}
+
+.gif-upload-btn{
+  width:100%; padding:11px 14px; border-radius:9px; border:1px solid var(--panel-edge);
+  background:var(--input); color:var(--ink-1);
+  font-family:'Chakra Petch', sans-serif; font-size:12.5px; font-weight:600; letter-spacing:.5px;
+  cursor:pointer; margin-bottom:8px; display:flex; align-items:center; justify-content:center; gap:8px;
+  transition:.15s;
+}
+.gif-upload-btn:hover{ color:var(--steel); border-color:var(--steel-dim); }

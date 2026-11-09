@@ -1,0 +1,102 @@
+# Build results
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+ARM/
+ARM64/
+
+# User-specific files
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+
+# Visual Studio
+.vs/
+
+# Rider
+.idea/
+*.sln.iml
+
+# VS Code
+.vscode/
+
+# Test results
+[Tt]est[Rr]esult*/
+[Bb]enchmarkDotNet.Artifacts/
+
+# Coverage reports
+coverage/
+coverage.*
+*.coverage
+*.coveragexml
+
+# NuGet
+*.nupkg
+*.snupkg
+packages/
+.nuget/packages/
+
+# ASP.NET Core
+appsettings.Development.json
+
+# Publish output
+publish/
+
+# Logs
+*.log
+
+# Temporary files
+*.tmp
+*.temp
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Generated files
+Generated/
+wwwroot/lib/
+
+# Entity Framework migrations bundles
+efbundle
+
+# Local secrets
+secrets.json
+
+# Azure Functions
+local.settings.json
+
+# DotNet Watch
+.dotnet-watch/
+
+# JetBrains
+_ReSharper*/
+*.[Rr]e[Ss]harper
+*.DotSettings.user
+
+# NCrunch
+*.ncrunchsolution
+*.ncrunchproject
+
+# StyleCop
+StyleCopReport.xml
+
+# Visual Studio Code workspace storage
+.history/
+
+# Node.js (if using frontend assets)
+node_modules/
+dist/
+
+# Docker
+docker-compose.override.yml
+
+# Misc
+*.cache
+
+# Personal configuration (copy config.example.toml and edit)
+config.toml

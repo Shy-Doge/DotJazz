@@ -1,0 +1,204 @@
+using Tomlyn.Model;
+
+namespace DotJazz.Core.Utils;
+
+public enum Brightness : byte
+{
+    Lowest = 0,
+    Low = 1,
+    Medium = 2,
+    High = 3,
+    Highest = 4,
+    Full = 5,
+}
+
+public enum Speed : byte
+{
+    Fastest = 0,
+    Fast = 1,
+    Medium = 2,
+    Slow = 3,
+    Slower = 4,
+    Slowest = 5,
+}
+
+public enum Direction : byte
+{
+    LeftToRight = 0,
+    RightToLeft = 1,
+}
+
+public enum Effect
+{
+    Static,
+    // AK820
+    Corrugated, Cloud, Serpentine, Spectrum, Breath, Reaction, Ripples,
+    Traverse, Stars, Flowers, Roll, Wave, Cartoon, Rain, Scan, Surmount, Speed,
+    // AK35i / F75Max
+    Glittering, Falling, Colourful, Outward, Scrolling, Rolling, Rotating,
+    Explode, Launch, Flowing, Pulsating, Tilt, Shuttle,
+    // AK980
+    // Spectrum, Breath, Ripples, Glittering, Falling, Colourful, Outward, Scrolling,
+    // Rolling, Rotating, Explode, Launch, Flowing, Pulsating
+}
+
+/// <summary>Parsed color: either an RGB triplet or "rainbow".</summary>
+public readonly struct Color : IEquatable<Color>
+{
+    public bool IsRainbow { get; }
+    public byte R { get; }
+    public byte G { get; }
+    public byte B { get; }
+
+    public static Color White => new(255, 255, 255);
+    public static Color Rainbow => new(true);
+
+    private Color(bool rainbow) { IsRainbow = rainbow; }
+    public Color(byte r, byte g, byte b) { R = r; G = g; B = b; }
+
+    public static Color Parse(string s)
+    {
+        if (s.Equals("rainbow", StringComparison.OrdinalIgnoreCase))
+            return Rainbow;
+
+        if (s.StartsWith('#') && s.Length == 7)
+        {
+            var r = Convert.ToByte(s[1..3], 16);
+            var g = Convert.ToByte(s[3..5], 16);
+            var b = Convert.ToByte(s[5..7], 16);
+            return new Color(r, g, b);
+        }
+        throw new FormatException($"Invalid color string: {s}");
+    }
+
+    public bool Equals(Color other) => IsRainbow == other.IsRainbow && R == other.R && G == other.G && B == other.B;
+    public override bool Equals(object? obj) => obj is Color c && Equals(c);
+    public override int GetHashCode() => HashCode.Combine(IsRainbow, R, G, B);
+}
+
+/// <summary>Full RGB configuration for one keyboard.</summary>
+public sealed class RgbConfig : IEquatable<RgbConfig>
+{
+    public Color Color { get; set; } = Color.White;
+    public Effect Effect { get; set; } = Effect.Static;
+    public Speed Speed { get; set; } = Speed.Medium;
+    public Brightness Brightness { get; set; } = Brightness.Highest;
+    public Direction Direction { get; set; } = Direction.LeftToRight;
+
+    public static RgbConfig FromToml(TomlTable table)
+    {
+        var cfg = new RgbConfig();
+
+        if (table.TryGetValue("color", out var color))
+            cfg.Color = Color.Parse(color!.ToString()!);
+
+        if (table.TryGetValue("effect", out var effect))
+            cfg.Effect = ParseEnum<Effect>(effect!.ToString()!);
+
+        if (table.TryGetValue("speed", out var speed))
+            cfg.Speed = ParseEnum<Speed>(speed!.ToString()!);
+
+        if (table.TryGetValue("brightness", out var brightness))
+            cfg.Brightness = ParseEnum<Brightness>(brightness!.ToString()!);
+
+        if (table.TryGetValue("direction", out var direction))
+            cfg.Direction = ParseEnum<Direction>(direction!.ToString()!);
+
+        return cfg;
+    }
+
+    private static T ParseEnum<T>(string s) where T : struct, Enum
+    {
+        // convert snake_case → PascalCase
+        var pascal = System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(
+            s.Replace('_', ' ')).Replace(" ", "");
+        return Enum.Parse<T>(pascal, ignoreCase: true);
+    }
+
+    /// <summary>Write all RGB fields into a 65-byte HID buffer for the given keyboard kind.</summary>
+    public void WriteToKeyboardFormat(Keyboards.CommunicationFormat format, byte[] buf)
+    {
+        WriteColor(format, buf);
+        WriteEffect(format, buf);
+        WriteBrightness(format, buf);
+        WriteSpeed(format, buf);
+        WriteDirection(format, buf);
+    }
+
+    private void WriteColor(Keyboards.CommunicationFormat format, byte[] buf)
+    {
+        if (format == Keyboards.CommunicationFormat.Direct)
+        {
+            if (Color.IsRainbow) buf[13] = 0x01;
+            else { buf[14] = Color.R; buf[15] = Color.G; buf[16] = Color.B; }
+        }
+        else
+        {
+            if (Color.IsRainbow) throw new NotSupportedException("Rainbow not supported for this keyboard.");
+            buf[2] = Color.R; buf[3] = Color.G; buf[4] = Color.B;
+        }
+    }
+
+    private void WriteEffect(Keyboards.CommunicationFormat format, byte[] buf)
+    {
+        if (GetEffectCode(Effect, format) is byte v)
+            buf[format == Keyboards.CommunicationFormat.Direct ? 9 : 1] = v;
+    }
+
+    /// <summary>
+    /// Wire code for an effect on the given protocol, or null when the format
+    /// can't encode it (the UI uses this to hide unsupported effect choices).
+    /// </summary>
+    public static byte? GetEffectCode(Effect effect, Keyboards.CommunicationFormat format)
+    {
+        if (format == Keyboards.CommunicationFormat.Direct)
+            return effect switch
+            {
+                Effect.Static => 5, Effect.Corrugated => 1, Effect.Cloud => 2,
+                Effect.Serpentine => 3, Effect.Spectrum => 4, Effect.Breath => 5,
+                Effect.Reaction => 7, Effect.Ripples => 8, Effect.Traverse => 9,
+                Effect.Stars => 10, Effect.Flowers => 11, Effect.Roll => 12,
+                Effect.Wave => 13, Effect.Cartoon => 14, Effect.Rain => 15,
+                Effect.Scan => 16, Effect.Surmount => 17, Effect.Speed => 18,
+                _ => null,
+            };
+
+        return effect switch
+        {
+            Effect.Static => 1, Effect.Glittering => 4, Effect.Falling => 5,
+            Effect.Colourful => 6, Effect.Breath => 7, Effect.Spectrum => 8,
+            Effect.Outward => 9, Effect.Scrolling => 10, Effect.Rolling => 11,
+            Effect.Rotating => 12, Effect.Explode => 13, Effect.Launch => 14,
+            Effect.Ripples => 15, Effect.Flowing => 16, Effect.Pulsating => 17,
+            Effect.Tilt => 18, Effect.Shuttle => 19,
+            _ => null,
+        };
+    }
+
+    private void WriteBrightness(Keyboards.CommunicationFormat format, byte[] buf)
+    {
+        buf[10] = (byte)Brightness;
+    }
+
+    private void WriteSpeed(Keyboards.CommunicationFormat format, byte[] buf)
+    {
+        if (format == Keyboards.CommunicationFormat.Direct)
+            buf[11] = (byte)Speed;
+        else
+            buf[11] = (byte)(5 - (byte)Speed);
+    }
+
+    private void WriteDirection(Keyboards.CommunicationFormat format, byte[] buf)
+    {
+        buf[12] = (byte)Direction;
+    }
+
+    public bool Equals(RgbConfig? other) =>
+        other is not null &&
+        Color.Equals(other.Color) && Effect == other.Effect &&
+        Speed == other.Speed && Brightness == other.Brightness &&
+        Direction == other.Direction;
+
+    public override bool Equals(object? obj) => Equals(obj as RgbConfig);
+    public override int GetHashCode() => HashCode.Combine(Color, Effect, Speed, Brightness, Direction);
+}

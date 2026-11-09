@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>DOTJAZZ // STUDIO</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <base href="/" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/app.css" />
+    <script>
+      // Apply the persisted theme BEFORE first paint so a light-mode user
+      // never sees a dark flash while the WASM runtime boots. Same storage
+      // key as SettingsService; Blazor re-applies the same class on load.
+      try {
+        var s = JSON.parse(localStorage.getItem('dotjazz.studio.settings') || 'null');
+        if (s && s.Theme === 'light') document.documentElement.classList.add('light');
+      } catch (e) { }
+    </script>
+</head>
+<body>
+    <!-- NOTE: these stay OUTSIDE #app - Blazor replaces #app's children when
+         it boots. Static markup + a plain-JS reveal means the warnings are
+         visible before the WASM runtime finishes downloading. -->
+    <div class="compat-banner" id="compat-browser" hidden>
+        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 1.8 15 14H1L8 1.8Z"/><path d="M8 6.5v3.2"/><circle cx="8" cy="11.9" r=".4" fill="currentColor"/>
+        </svg>
+        <div class="compat-body">
+            <strong><span id="compat-browser-name">This browser</span> can't access HID devices.</strong>
+            WebHID — required to connect a keyboard — is only available in Chrome, Edge and Opera.
+            Everything else still works here: the preview, key remapping and GIF editing.
+        </div>
+        <div class="compat-actions">
+            <button type="button" class="compat-mute" data-mute="browser">Don't show again</button>
+            <button type="button" class="compat-close" aria-label="Close">✕</button>
+        </div>
+    </div>
+    <div class="compat-banner" id="compat-linux" hidden>
+        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 1.8 15 14H1L8 1.8Z"/><path d="M8 6.5v3.2"/><circle cx="8" cy="11.9" r=".4" fill="currentColor"/>
+        </svg>
+        <div class="compat-body">
+            <strong>Linux needs a one-time permission for the browser to talk to USB keyboards.</strong>
+            Save the rule below as <code>/etc/udev/rules.d/99-ajazz.rules</code>, then run
+            <code>sudo udevadm control --reload-rules &amp;&amp; sudo udevadm trigger</code> — or just replug the keyboard:
+            <div class="compat-code">
+                <pre>SUBSYSTEM=="hidraw", ATTRS{idVendor}=="320f", MODE="0666"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", MODE="0666"</pre>
+                <button type="button" class="compat-copy" id="compat-copy">Copy</button>
+            </div>
+        </div>
+        <div class="compat-actions">
+            <button type="button" class="compat-mute" data-mute="linux">Don't show again</button>
+            <button type="button" class="compat-close" aria-label="Close">✕</button>
+        </div>
+    </div>
+
+    <div id="app">
+        <div class="boot-loading">Loading DOTJAZZ Studio…</div>
+    </div>
+
+    <div id="blazor-error-ui">
+        An unhandled error has occurred.
+        <a href="" class="reload">Reload</a>
+        <a class="dismiss">🗙</a>
+    </div>
+
+    <script>
+      // Direct DOM theme updates for the color picker drag — avoids a full
+      // Blazor re-render per input event. Home.razor renders #theme-vars with
+      // the same content, so a later render simply re-states these values.
+      window.DotJazzTheme = {
+        setLight: function (on) {
+          document.documentElement.classList.toggle('light', !!on);
+        },
+        apply: function (steel, steelDim, keyColor, glowColor, hexLabel) {
+          var el = document.getElementById('theme-vars');
+          if (el) el.textContent = ':root{ --steel:' + steel + '; --steel-dim:' + steelDim + '; --accent:' + steel + '; }';
+          var kb = document.getElementById('keyboard');
+          if (kb) { kb.style.setProperty('--key-color', keyColor); kb.style.setProperty('--key-glow-color', glowColor); }
+          var lbl = document.getElementById('hex-label');
+          if (lbl) lbl.textContent = hexLabel;
+        }
+      };
+    </script>
+    <script>
+      // Hover tooltip for the keyboard preview: one floating element on
+      // <body>, shown 500ms after entering a .key[data-tip] and hidden
+      // immediately on leave. Delegated, so no per-key listeners and no
+      // Blazor round-trips.
+      (function () {
+        let tip = null, timer = 0, cur = null;
+        const hide = () => { clearTimeout(timer); cur = null; if (tip) tip.classList.remove('show'); };
+        document.addEventListener('mouseover', e => {
+          const k = e.target.closest && e.target.closest('.key[data-tip]');
+          if (k === cur) return;
+          clearTimeout(timer);
+          if (!k) { if (tip) tip.classList.remove('show'); cur = null; return; }
+          cur = k;
+          timer = setTimeout(() => {
+            if (!tip) { tip = document.createElement('div'); tip.className = 'key-tip'; document.body.appendChild(tip); }
+            tip.textContent = k.getAttribute('data-tip');
+            tip.classList.add('show');
+            const r = k.getBoundingClientRect();
+            let x = r.left + r.width / 2 - tip.offsetWidth / 2;
+            let y = r.top - tip.offsetHeight - 7;
+            if (y < 4) y = r.bottom + 7;   // top row: flip below the cap
+            x = Math.max(4, Math.min(x, innerWidth - tip.offsetWidth - 4));
+            tip.style.left = x + 'px';
+            tip.style.top = y + 'px';
+          }, 500);
+        });
+        document.addEventListener('mouseout', e => {
+          const k = e.target.closest && e.target.closest('.key[data-tip]');
+          if (k && k === cur && !k.contains(e.relatedTarget)) hide();
+        });
+      })();
+
+      // Live key-press animation from DOM events: Chrome hides system
+      // keyboards from WebHID (anti-keylogger), so HID report sniffing can
+      // never see typing — but keydown/keyup already carry the physical key
+      // in event.code (layout-independent). Map it to the preview's
+      // data-keycode HID usage and toggle .pressed.
+      (function () {
+        const HID = {
+          Escape: 0x29, Digit1: 0x1e, Digit2: 0x1f, Digit3: 0x20, Digit4: 0x21, Digit5: 0x22,
+          Digit6: 0x23, Digit7: 0x24, Digit8: 0x25, Digit9: 0x26, Digit0: 0x27, Minus: 0x2d, Equal: 0x2e, Backspace: 0x2a,
+          Tab: 0x2b, KeyQ: 0x14, KeyW: 0x1a, KeyE: 0x08, KeyR: 0x15, KeyT: 0x17, KeyY: 0x1c, KeyU: 0x18, KeyI: 0x0c, KeyO: 0x12, KeyP: 0x13,
+          BracketLeft: 0x2f, BracketRight: 0x30, Enter: 0x28,
+          CapsLock: 0x39, KeyA: 0x04, KeyS: 0x16, KeyD: 0x07, KeyF: 0x09, KeyG: 0x0a, KeyH: 0x0b, KeyJ: 0x0d, KeyK: 0x0e, KeyL: 0x0f,
+          Semicolon: 0x33, Quote: 0x34, Backquote: 0x35, Backslash: 0x31,
+          ShiftLeft: 0xe1, KeyZ: 0x1d, KeyX: 0x1b, KeyC: 0x06, KeyV: 0x19, KeyB: 0x05, KeyN: 0x11, KeyM: 0x10,
+          Comma: 0x36, Period: 0x37, Slash: 0x38, ShiftRight: 0xe5,
+          ControlLeft: 0xe0, MetaLeft: 0xe3, AltLeft: 0xe2, Space: 0x2c, AltRight: 0xe6, MetaRight: 0xe7, ContextMenu: 0xed, ControlRight: 0xe4,
+          F1: 0x3a, F2: 0x3b, F3: 0x3c, F4: 0x3d, F5: 0x3e, F6: 0x3f, F7: 0x40, F8: 0x41, F9: 0x42, F10: 0x43, F11: 0x44, F12: 0x45,
+          PrintScreen: 0x46, ScrollLock: 0x47, Pause: 0x48,
+          Insert: 0x49, Home: 0x4a, PageUp: 0x4b, Delete: 0x4c, End: 0x4d, PageDown: 0x4e,
+          ArrowRight: 0x4f, ArrowLeft: 0x50, ArrowDown: 0x51, ArrowUp: 0x52,
+          NumLock: 0x53, NumpadDivide: 0x54, NumpadMultiply: 0x55, NumpadSubtract: 0x56,
+          Numpad7: 0x5f, Numpad8: 0x60, Numpad9: 0x61, NumpadAdd: 0x57,
+          Numpad4: 0x5c, Numpad5: 0x5d, Numpad6: 0x5e,
+          Numpad1: 0x59, Numpad2: 0x5a, Numpad3: 0x5b, NumpadEnter: 0x58,
+          Numpad0: 0x62, NumpadDecimal: 0x63,
+        };
+        const el = code => document.querySelector(`.key[data-keycode="${code.toString(16).padStart(2, '0')}"]`);
+        document.addEventListener('keydown', e => {
+          if (e.repeat) return;                       // auto-repeat: keep it pressed already
+          const c = HID[e.code];
+          if (c) el(c)?.classList.add('pressed');
+        });
+        document.addEventListener('keyup', e => {
+          const c = HID[e.code];
+          if (c) el(c)?.classList.remove('pressed');
+        });
+        // keyup never arrives for keys held while the window loses focus.
+        addEventListener('blur', () =>
+          document.querySelectorAll('.key.pressed').forEach(k => k.classList.remove('pressed')));
+      })();
+
+      // File download for settings export: Blazor WASM has no file API, so
+      // hand the serialized JSON to a transient <a download>.
+      window.DotJazzFiles = {
+        download: function (name, text) {
+          const blob = new Blob([text], { type: 'application/json' });
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = name;
+          a.click();
+          URL.revokeObjectURL(a.href);
+        },
+      };
+
+      // Browser/OS compatibility warnings (markup above). Runs at parse
+      // time, before Blazor boots. Ground truth for WebHID is
+      // `'hid' in navigator` — the UA string is only used to NAME the
+      // browser in the message and to detect Linux (no UA equivalent).
+      // init() is exposed so tests can drive it with fake inputs;
+      // getState() feeds the settings modal, which re-shows dismissed
+      // warnings (localStorage is the single source of truth).
+      window.DotJazzCompat = {
+        nameOf: function (ua) {
+          return /Edg\//.test(ua) ? 'Microsoft Edge' :
+                 /OPR\//.test(ua) ? 'Opera' :
+                 /Firefox\//.test(ua) ? 'Firefox' :
+                 /Chrome\//.test(ua) ? 'Chrome' :
+                 /Safari\//.test(ua) ? 'Safari' : 'This browser';
+        },
+        isLinux: function (ua) { return /Linux|X11/.test(ua) && !/Android/.test(ua); },
+        readDismissed: function () {
+          try { return JSON.parse(localStorage.getItem('dotjazz.compat.dismissed') || '{}'); }
+          catch (e) { return {}; }
+        },
+        init: function (ua, hasHid) {
+          ua = ua || navigator.userAgent;
+          if (hasHid === undefined) hasHid = 'hid' in navigator;
+          const perm = this.readDismissed();
+          const closed = {};   // ✕ = hide until reload; mute = localStorage
+          const show = (id, key) => {
+            const el = document.getElementById(id);
+            if (!el || perm[key] || closed[key]) return;
+            el.hidden = false;
+            el.querySelector('.compat-close').addEventListener('click', () => {
+              closed[key] = true;
+              el.hidden = true;
+            });
+            el.querySelector('.compat-mute').addEventListener('click', () => {
+              perm[key] = true;
+              try { localStorage.setItem('dotjazz.compat.dismissed', JSON.stringify(perm)); } catch (e) { }
+              el.hidden = true;
+            });
+          };
+          if (!hasHid) {
+            document.getElementById('compat-browser-name').textContent = this.nameOf(ua);
+            show('compat-browser', 'browser');
+          }
+          if (this.isLinux(ua)) show('compat-linux', 'linux');
+        },
+        getState: function () {
+          const d = this.readDismissed();
+          // For the settings modal, "dismissed" = the banner is not on screen
+          // right now — covers both ✕ (session) and Don't-show-again (perm).
+          const off = id => { const el = document.getElementById(id); return !el || el.hidden; };
+          return {
+            webhid: 'hid' in navigator,
+            linux: this.isLinux(navigator.userAgent),
+            browser: this.nameOf(navigator.userAgent),
+            dismissedBrowser: off('compat-browser'),
+            dismissedLinux: off('compat-linux'),
+          };
+        },
+        // Async clipboard with the classic hidden-textarea fallback.
+        copy: async function (text) {
+          try {
+            await navigator.clipboard.writeText(text);
+          } catch (e) {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed'; ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            try { document.execCommand('copy'); } catch (e2) { }
+            ta.remove();
+          }
+        },
+      };
+      DotJazzCompat.init();
+
+      // Relocate the banners into the keyboard stage once Blazor renders it
+      // (#compat-slot in Home.razor). Until then they sit as a full-width
+      // bar at the top of the page, so the warning is visible even while
+      // the WASM runtime downloads. Moving a DOM node keeps its listeners.
+      (function () {
+        const banners = ['compat-browser', 'compat-linux']
+          .map(id => document.getElementById(id)).filter(Boolean);
+        const move = () => {
+          const slot = document.getElementById('compat-slot');
+          if (!slot) return false;
+          banners.forEach(b => slot.appendChild(b));
+          return true;
+        };
+        if (move()) return;
+        const obs = new MutationObserver(() => { if (move()) obs.disconnect(); });
+        obs.observe(document.body, { childList: true, subtree: true });
+      })();
+
+      // Copy button for the banner's udev rule.
+      (function () {
+        const btn = document.getElementById('compat-copy');
+        if (!btn) return;
+        btn.addEventListener('click', async () => {
+          await DotJazzCompat.copy(document.querySelector('#compat-linux pre').textContent);
+          btn.textContent = 'Copied ✓';
+          setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
+        });
+      })();
+
+      // Click press animation: pointerdown depresses the preview key under
+      // the cursor; the release is held ~110ms past pointerup so a quick
+      // click still reads as a press, and pointerleave covers dragging off
+      // the key while held. Uses .click-pressed so it never clears the
+      // physical .pressed state from WebHid.startKeyTap.
+      (function () {
+        let held = null, timer = 0;
+        const press = k => { clearTimeout(timer); if (held && held !== k) held.classList.remove('click-pressed'); held = k; k.classList.add('click-pressed'); };
+        const release = () => {
+          if (!held) return;
+          const k = held; held = null;
+          timer = setTimeout(() => k.classList.remove('click-pressed'), 110);
+        };
+        document.addEventListener('pointerdown', e => {
+          const k = e.target.closest && e.target.closest('.key');
+          if (k) press(k); else release();
+        });
+        document.addEventListener('pointerup', release);
+        document.addEventListener('pointercancel', release);
+      })();
+    </script>
+    <script src="_framework/blazor.webassembly.js"></script>
+    <script src="_content/DotJazz.WebHid/webhid.js?v=5"></script>
+</body>
+</html>

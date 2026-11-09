@@ -1,0 +1,519 @@
+@page "/"
+@* Catch-all: on GitHub Pages the 404.html fallback serves index.html for
+   unknown paths, and the router must then render the app. *@
+@page "/{*path}"
+@inject KeyboardSessionService Session
+@inject SettingsService Settings
+@inject IJSRuntime JS
+@implements IDisposable
+
+@* Page accent: Ajazz brand red while disconnected; the selected effect color
+   once connected (Spectrum has no single color, so it keeps the brand red).
+   Later :root rules win over app.css, so this overrides the defaults. *@
+<style id="theme-vars">
+    :root{ --steel:@ThemeAccent; --steel-dim:@ThemeAccentDim; --accent:@ThemeAccent; }
+</style>
+
+<header>
+    <div class="brand">
+        <div class="brand-mark"></div>
+        <div>
+            <h1>DOTJAZZ<span>//</span>STUDIO</h1>
+            <small>RGB KEYBOARD EDITOR</small>
+        </div>
+    </div>
+    <div class="header-actions">
+        <button class="icon-btn" @onclick="ToggleTheme"
+                title="@(_light ? "Switch to dark mode" : "Switch to light mode")">
+            @if (_light)
+            {
+                <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+                    <path d="M13.2 9.6A5.8 5.8 0 0 1 6.4 2.8 5.8 5.8 0 1 0 13.2 9.6z"/>
+                </svg>
+            }
+            else
+            {
+                <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                    <circle cx="8" cy="8" r="3"/>
+                    <path d="M8 1v1.6M8 13.4V15M1 8h1.6M13.4 8H15M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1"/>
+                </svg>
+            }
+        </button>
+        <a class="icon-btn" href="https://github.com/Shy-Doge" target="_blank" rel="noopener" title="GitHub: Shy-Doge">
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+                <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/>
+            </svg>
+        </a>
+        <button class="icon-btn" @onclick="OpenSettingsModal" title="Saved settings">
+            @* Feather "settings" gear (24x24 stroke grid) — the old circle+rays
+               read as a sun, which now collides with the theme toggle. *@
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="3"/>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+            </svg>
+        </button>
+        <div class="status-pill @(Session.IsConnected ? "on" : "")">
+            <div class="status-dot"></div>
+            <span>@Session.StatusText</span>
+        </div>
+    </div>
+</header>
+
+<div class="workspace">
+
+    <div class="stage">
+        @* Dedicated empty slot: the compat banners from index.html relocate
+           in here once Blazor renders (see the mover script). Blazor keeps
+           this element static and never touches its foreign children. *@
+        <div id="compat-slot"></div>
+        <div class="deck">
+            <div class="deck-label">
+                <span>@(Session.Keyboard?.Name.ToUpperInvariant() ?? "NO DEVICE")</span>
+                @if (Session.IsConnected)
+                {
+                    <span class="live-tag">LIVE</span>
+                }
+            </div>
+            <div id="keyboard" class="@EffectPreviewClass" style="@EffectPreviewStyle">
+                @for (int r = 0; r < KeyboardLayout.Rows.Count; r++)
+                {
+                    var row = KeyboardLayout.Rows[r];
+                    <div class="krow">
+                        @for (int c = 0; c < row.Count; c++)
+                        {
+                            var key = row[c];
+                            @if (key.IsGap)
+                            {
+                                <div class="kgap"></div>
+                            }
+                            else if (key.IsNavGap)
+                            {
+                                <div class="w-1" style="visibility:hidden"></div>
+                            }
+                            else
+                            {
+                                var remapped = key.KeyIndex.HasValue && Session.KeyRemaps.ContainsKey(key.KeyIndex.Value);
+                                var isTall = key.Class?.Contains("h-2") == true;
+                                var hue = $"--fx-hue:{SpectrumHueDeg(row, c, r):F0}deg";
+                                @if (isTall)
+                                {
+                                    <div class="key-slot">
+                                        <div class="key @key.Class @(Session.IsConnected ? "remappable" : "") @(remapped ? "remapped" : "")"
+                                             style="@hue" data-tip="@KeyTooltip(key)" data-keycode="@key.HidCode?.ToString("x2")"
+                                             @onclick="() => OnKeyClicked(key)">
+                                            <div class="glow"></div>
+                                            <div class="underglow"></div>
+                                            <span class="legend">@key.Label</span>
+                                        </div>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="key @key.Class @(Session.IsConnected ? "remappable" : "") @(remapped ? "remapped" : "")"
+                                         style="@hue" data-tip="@KeyTooltip(key)" data-keycode="@key.HidCode?.ToString("x2")"
+                                         @onclick="() => OnKeyClicked(key)">
+                                        <div class="glow"></div>
+                                        <div class="underglow"></div>
+                                        <span class="legend">@key.Label</span>
+                                    </div>
+                                }
+                            }
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+
+    <aside>
+        <div class="section @(Open("connection") ? "" : "closed")">
+            <div class="panel-title collapsible" @onclick='() => ToggleSection("connection")'>
+                Connection@(Chevron)
+            </div>
+            <div class="section-body"><div class="section-inner">
+                <button class="connect-btn @(Session.IsConnected ? "connected" : "")"
+                        disabled="@_connecting"
+                        @onclick="OnConnectClick">
+                    <span class="dot"></span>
+                    <span>@(_connecting ? "Connecting…" : Session.IsConnected ? "Connected" : "Connect Device")</span>
+                </button>
+                @if (Session.LastError is not null)
+                {
+                    <div class="hint error-hint">@Session.LastError</div>
+                }
+            </div></div>
+        </div>
+
+        @{ var kb = Session.Keyboard; }
+        @if (kb is not null)
+        {
+            @if (kb.Screen is not null)
+            {
+                <div class="section @(Open("screen") ? "" : "closed")">
+                    <div class="panel-title collapsible" @onclick='() => ToggleSection("screen")'>
+                        Screen@(Chevron)
+                    </div>
+                    <div class="section-body"><div class="section-inner">
+                        <div class="screen-actions">
+                            <button class="gif-upload-btn" @onclick="OpenGifModal">
+                                <span>🖼</span><span>Upload GIF</span>
+                            </button>
+                            @if (kb.Features.HasFlag(KeyboardFeatures.TimeSync))
+                            {
+                                <button class="btn sync-clock-btn" disabled="@_syncingClock" @onclick="OnSyncClockClick">
+                                    🕐 @(_syncingClock ? "Syncing…" : "Sync Clock")
+                                </button>
+                            }
+                        </div>
+                        <div class="hint">@kb.Screen.Width×@kb.Screen.Height, up to @kb.Screen.MaxGifFrames frames · Sync Clock sends your computer's time.</div>
+                    </div></div>
+                </div>
+                <hr class="div" />
+            }
+
+            <div class="section @(Open("rgb") ? "" : "closed")">
+                <div class="panel-title collapsible" @onclick='() => ToggleSection("rgb")'>
+                    RGB Effects@(Chevron)
+                </div>
+                <div class="section-body"><div class="section-inner">
+
+                <div class="field">
+                    <label>Effect</label>
+                    @* Custom dropdown instead of <select>: the native popup is
+                       rendered by the OS and can't carry the studio's theme.
+                       Outside-click closes via a transparent fixed backdrop
+                       (pure Blazor, no JS listener). *@
+                    <div class="dropdown @(_effectMenuOpen ? "open" : "")">
+                        <button type="button" class="dropdown-toggle"
+                                @onclick="() => _effectMenuOpen = !_effectMenuOpen"
+                                @onkeydown="OnEffectDropdownKey">
+                            <span>@CurrentEffectLabel</span>
+                            @(Chevron)
+                        </button>
+                        @if (_effectMenuOpen)
+                        {
+                            <div class="dropdown-backdrop" @onclick="() => _effectMenuOpen = false"></div>
+                            <div class="dropdown-menu" role="listbox">
+                                @foreach (var (label, effect) in AvailableEffects)
+                                {
+                                    <div class="dropdown-item @(effect == _effect ? "selected" : "")" role="option"
+                                         aria-selected="@(effect == _effect)"
+                                         @onclick="() => OnEffectPicked(effect)">
+                                        <span>@label</span>
+                                        @if (effect == _effect)
+                                        {
+                                            <svg class="tick" viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                                <path d="M2 6.5 4.7 9 10 3.5"/>
+                                            </svg>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+
+                @if (_effect != Effect.Spectrum)
+                {
+                    <div class="field">
+                        <label>Color</label>
+                        <div class="color-row">
+                            <input type="color" value="@_hexColor" @oninput="OnColorChanged" />
+                            <span class="hex" id="hex-label">@_hexColor.ToUpperInvariant()</span>
+                        </div>
+                    </div>
+                }
+
+                @* Static has no animation, so speed is meaningless there.
+                   Slider is flipped: right = faster (Speed enum counts down). *@
+                @if (_effect != Effect.Static)
+                {
+                    <div class="field">
+                        <label>Speed <span class="val">@(5 - (int)Session.Rgb.Speed)</span></label>
+                        <input type="range" min="0" max="5" value="@(5 - (int)Session.Rgb.Speed)"
+                               style="--fill:@(Pct(5 - (int)Session.Rgb.Speed, 0, 5))%" @oninput="OnSpeedChanged" />
+                    </div>
+                }
+
+                <div class="field">
+                    <label>Brightness <span class="val">@((int)Session.Rgb.Brightness)</span></label>
+                    <input type="range" min="0" max="5" value="@((int)Session.Rgb.Brightness)"
+                           style="--fill:@(Pct((int)Session.Rgb.Brightness, 0, 5))%" @oninput="OnBrightnessChanged" />
+                </div>
+
+                <div class="field">
+                    <label>Direction</label>
+                    <div class="segmented">
+                        <button class="@(Session.Rgb.Direction == Direction.LeftToRight ? "active" : "")"
+                                @onclick='() => SetDirection(Direction.LeftToRight)'>→</button>
+                        <button class="@(Session.Rgb.Direction == Direction.RightToLeft ? "active" : "")"
+                                @onclick='() => SetDirection(Direction.RightToLeft)'>←</button>
+                    </div>
+                    <div class="hint">This keyboard's protocol only supports left/right direction.</div>
+                </div>
+
+                </div></div>
+            </div>
+
+            <hr class="div" />
+
+            <div class="section @(Open("system") ? "" : "closed")">
+                <div class="panel-title collapsible" @onclick='() => ToggleSection("system")'>
+                    System@(Chevron)
+                </div>
+                <div class="section-body"><div class="section-inner">
+
+                @if (kb.Features.HasFlag(KeyboardFeatures.ResponseLevel))
+                {
+                    <div class="field">
+                        <label>Response Level <span class="val">@((int)Session.ResponseLevel)</span></label>
+                        <input type="range" min="1" max="5" value="@((int)Session.ResponseLevel)"
+                               style="--fill:@(Pct((int)Session.ResponseLevel, 1, 5))%" @oninput="OnResponseLevelChanged" />
+                        <div class="hint">@ResponseLevelHint((int)Session.ResponseLevel)</div>
+                    </div>
+
+                    <div class="field">
+                        <label>Sleep Timer <span class="val">@SleepTimeLabel(Session.SleepTime)</span></label>
+                        <input type="range" min="0" max="3" value="@SleepTimeIndex(Session.SleepTime)"
+                               style="--fill:@(Pct(SleepTimeIndex(Session.SleepTime), 0, 3))%" @oninput="OnSleepChanged" />
+                    </div>
+                }
+
+                </div></div>
+            </div>
+
+            @if (kb.Features.HasFlag(KeyboardFeatures.KeyRemap) && Session.KeyRemaps.Count > 0)
+            {
+                <hr class="div" />
+                <div class="panel-title">Remaps</div>
+                <div class="hint">@Session.KeyRemaps.Count key(s) remapped.</div>
+                <button class="btn" style="margin-top:10px" @onclick="ClearAllRemaps">Clear all remaps</button>
+            }
+        }
+        else
+        {
+            <div class="hint">Connect a keyboard to see RGB and system controls.</div>
+        }
+
+    </aside>
+</div>
+
+@* ===================== GIF upload modal ===================== *@
+@if (_showGifModal)
+{
+    <div class="modal-overlay" @onclick="CloseGifModal">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-header">
+                <h2>Upload GIF</h2>
+                <button class="modal-close" @onclick="CloseGifModal">✕</button>
+            </div>
+
+            @if (_gifFileName is null)
+            {
+                <label class="dropzone">
+                    <InputFile OnChange="OnGifFileSelected" accept=".gif" />
+                    <span class="dz-icon">⇪</span>
+                    <span>Drop a GIF here or click to browse</span>
+                    <span class="dz-hint">@(Session.Keyboard?.Screen is { } s ? $"{s.Width}×{s.Height} · up to {s.MaxGifFrames} frames" : "")</span>
+                </label>
+            }
+            else
+            {
+                <div class="gif-preview">
+                    @if (_gifPreviewDataUri is not null)
+                    {
+                        <img src="@_gifPreviewDataUri" alt="@_gifFileName" />
+                    }
+                    <div class="meta">
+                        <span class="fname">@_gifFileName</span>
+                        <span>@(_gifSizeBytes / 1024) KB</span>
+                    </div>
+                </div>
+
+                @if (Session.GifUploadProgress is { } progress)
+                {
+                    <div class="progress-track"><div class="progress-fill" style="width:@((int)(progress * 100))%"></div></div>
+                    <div class="progress-label"><span>@(Session.GifUploadPhase ?? "Uploading…")</span><span>@((int)(progress * 100))%</span></div>
+                    @if (Session.GifUploadPhase == "Converting…")
+                    {
+                        <div class="hint" style="margin-top:8px">Decoding and resizing every frame — big GIFs can take a few seconds. Not stuck!</div>
+                    }
+                }
+            }
+
+            @if (_gifReadError is not null)
+            {
+                <div class="hint error-hint" style="margin-top:12px">@_gifReadError</div>
+            }
+
+            @if (Session.LastError is not null)
+            {
+                <div class="hint error-hint" style="margin-top:12px">@Session.LastError</div>
+            }
+
+            <div class="modal-actions">
+                <button class="btn" @onclick="CloseGifModal" disabled="@(Session.GifUploadProgress is not null)">Cancel</button>
+                <button class="btn btn-primary" @onclick="ConfirmGifUpload"
+                        disabled="@(_gifData is null || Session.GifUploadProgress is not null)">
+                    @(Session.GifUploadProgress is not null ? "Uploading…" : "Upload")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@* ===================== Key remap modal ===================== *@
+@if (_showRemapModal && _remapTarget is not null)
+{
+    <div class="modal-overlay" @onclick="CloseRemapModal">
+        <div class="modal modal-wide" @onclick:stopPropagation="true">
+            <div class="modal-header">
+                <h2>Remap Key</h2>
+                <button class="modal-close" @onclick="CloseRemapModal">✕</button>
+            </div>
+
+            <div class="remap-target">
+                <div class="key remap-cap"><span class="legend">@CapLabel(_remapTarget)</span></div>
+                <span class="remap-arrow">→</span>
+                @if (CurrentRemapTargetName is string target)
+                {
+                    <div class="key remap-cap remap-to"><span class="legend">@target</span></div>
+                    <span>currently remapped — pick a keycode to change it</span>
+                }
+                else
+                {
+                    <div class="key remap-cap ghost"><span class="legend">default</span></div>
+                    <span>choose what this key sends</span>
+                }
+            </div>
+
+            @if (!_remapTarget.KeyIndex.HasValue)
+            {
+                <div class="hint error-hint">
+                    This key has no remappable key_index in the AK980 layout
+                    (rgb-keyboard.xml omits it) — selecting an entry won't send anything.
+                </div>
+            }
+            else
+            {
+                <div class="hint" style="margin-bottom:10px">
+                    Remapping sends key_index <b>@_remapTarget.KeyIndex</b> to the device.
+                    Only tested on the AK980 — report issues on other models.
+                </div>
+            }
+
+            <input class="search-input" placeholder="Search keys…" @bind="_remapSearch" @bind:event="oninput" />
+
+            <div class="function-list">
+                @{ var filtered = FilteredKeycodes().ToList(); }
+                @if (filtered.Count == 0)
+                {
+                    <div class="empty">No matches.</div>
+                }
+                else
+                {
+                    @foreach (var (name, code) in filtered)
+                    {
+                        <div class="list-item" @onclick="() => OnKeycodeSelected(code)">
+                            <span>@name</span>
+                            <span class="code">0x@(code.ToString("X2"))</span>
+                        </div>
+                    }
+                }
+            </div>
+
+            @if (CurrentRemapTargetName is not null)
+            {
+                <div class="modal-actions">
+                    <button class="btn btn-danger" @onclick="ClearCurrentRemap">
+                        ✕ Clear remap — restore @CapLabel(_remapTarget) default
+                    </button>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@* ===================== Settings modal ===================== *@
+@if (_showSettingsModal)
+{
+    <div class="modal-overlay" @onclick="CloseSettingsModal">
+        <div class="modal" @onclick:stopPropagation="true">
+            <div class="modal-header">
+                <h2>Saved Settings</h2>
+                <button class="modal-close" @onclick="CloseSettingsModal">✕</button>
+            </div>
+
+            <div class="saved-stamp">
+                <span class="stamp-dot @(_savedAt is null ? "" : "fresh")"></span>
+                @if (_savedAt is DateTime stamp)
+                {
+                    <span>Saved to this browser <b>@SavedAgoText(stamp)</b><br />
+                        <small>@stamp.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") local</small></span>
+                }
+                else
+                {
+                    <span>Nothing saved yet — settings are written automatically<br />
+                        <small>as soon as you change anything</small></span>
+                }
+            </div>
+
+            <div class="modal-actions">
+                <button class="btn" @onclick="ExportSettings">⇓ Export JSON</button>
+                <label class="btn import-btn">
+                    ⇑ Import JSON
+                    <InputFile OnChange="OnImportFileSelected" accept=".json,application/json" />
+                </label>
+            </div>
+
+            <div class="hint" style="margin-top:14px">
+                Export saves effect, color, sliders, system settings and key remaps
+                to a file. Import replaces everything and remaps go to the keyboard
+                on the next connect.
+            </div>
+
+            @if (_importMessage is not null)
+            {
+                <div class="hint @(_importOk ? "" : "error-hint")" style="margin-top:10px">@_importMessage</div>
+            }
+
+            @* Warnings dismissed from the top banners resurface here. *@
+            @if (ShowCompatBrowser || ShowCompatLinux)
+            {
+                <div class="compat-notes">
+                    <div class="compat-notes-title">Dismissed warnings</div>
+                    @if (ShowCompatBrowser)
+                    {
+                        <div class="compat-note">
+                            <strong>@_compat!.Browser can't access HID devices.</strong>
+                            WebHID — required to connect a keyboard — is only available in
+                            Chrome, Edge and Opera.
+                        </div>
+                    }
+                    @if (ShowCompatLinux)
+                    {
+                        <div class="compat-note">
+                            <strong>Linux udev rule</strong> — save as
+                            <code>/etc/udev/rules.d/99-ajazz.rules</code>, then run
+                            <code>sudo udevadm control --reload-rules &amp;&amp; sudo udevadm trigger</code>:
+                            <div class="compat-code">
+                                <pre>@UdevRule</pre>
+                                <button type="button" class="compat-copy" @onclick="CopyUdevRule">
+                                    @(_udevCopied ? "Copied ✓" : "Copy")
+                                </button>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+}
+
+
+@code {
+    // Shared chevron arrow: dropdown toggle + collapsible section headers.
+    // Kept here instead of Home.razor.cs: Razor template literals (@<…/>)
+    // only compile inside .razor files.
+    private RenderFragment Chevron => @<svg class="chev" viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg>;
+}

@@ -1,0 +1,54 @@
+# ── keyboards ──────────────────────────────────────────────────────────────
+# Each [keyboards.<id>] table holds the settings applied to one keyboard.
+#
+# How to get your keyboard's id:
+#   1. Plug the keyboard in and run DotJazz once (any config works).
+#   2. Watch the log for the line:
+#        New keyboard connected: AJAZZ <model> (id: 1234567890, path: ...)
+#      — or, if no table matches yet:
+#        No config entry for keyboard id 1234567890 (AK980 Pro)
+#   3. Replace the placeholder key below with that number.
+#
+# The id is derived from the device's USB identity, so it stays the same for
+# a given keyboard across boots and USB ports.
+#
+# All fields below are optional.
+[keyboards.1234567890]
+# Either a hexadecimal color or "rainbow". Default: "#ffffff"
+color = "#7f44ff"
+
+# Default: "static". Supported values: static, corrugated, cloud, serpentine,
+# spectrum, breath, reaction, ripples, traverse, stars, flowers, roll, wave,
+# cartoon, rain, scan, surmount, speed, glittering, falling, colourful, outward,
+# scrolling, rolling, rotating, explode, launch, flowing, pulsating, tilt, shuttle
+effect = "static"
+
+# One of: "fastest", "fast", "medium", "slow", "slower", "slowest" (default: "medium")
+speed = "fast"
+
+# One of: "full", "highest", "high", "medium", "low", "lowest" (default: "highest")
+# "full" is the hardware's 100% step; "highest" tops out around 80%.
+brightness = "high"
+
+# One of: "left_to_right", "right_to_left" (default: "left_to_right")
+direction = "right_to_left"
+
+# Key response level. Controls input latency / debounce time.
+# 1 = fastest (2-3ms), 2 = fast (5-6ms), 3 = medium (10-12ms),
+# 4 = slow (13-14ms), 5 = slowest (17-18ms)
+# Omit this field to leave the keyboard's current level unchanged.
+response_level = 1
+
+# sleep time, "never", "1m", "5m" or "30m"
+sleep_time = "1m"
+
+[debug]
+# Log level: trace, debug, info, warn, error (default: debug)
+log_level = "debug"
+
+# Set to true to log all detected USB HID devices on startup
+log_usb_devices = false
+
+[hacks]
+# Delay in seconds before doing anything (useful if the keyboard is slow to enumerate)
+delay_secs = 0

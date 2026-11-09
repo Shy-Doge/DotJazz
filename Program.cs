@@ -1,0 +1,157 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using Microsoft.Extensions.Logging;
+using DotJazz.Core;
+using DotJazz.Core.HidSharp;
+using DotJazz.Core.Keyboards;
+using DotJazz.Core.Reports;
+using DotJazz.Core.Utils;
+
+// Register all supported keyboards
+//KeyboardRegistry.Register(new(0x320F, 0x505B, 0xFF1C, s => new Ak820(s),        ProductNameContains: "AK820"));
+//KeyboardRegistry.Register(new(0x0C45, 0x800A, 0xFF13, s => new F75Max(s),       ProductNameContains: "F75"));
+//KeyboardRegistry.Register(new(0x0C45, 0x8009, 0xFF13, s => new Ak35i(s),        ProductNameContains: "AK35"));
+//KeyboardRegistry.Register(new(0x0C45, 0x8009, 0xFF13, s => new Ak980(s),        ProductNameContains: "AK980"));
+//KeyboardRegistry.Register(new(0x0C45, 0xFEFE, 0xFF60, s => new Ak980Wireless(s),ProductNameContains: "AK980"));
+// Register all supported keyboards
+KeyboardRegistry.AutoRegister();
+
+var enumerator = new HidDeviceEnumerator();
+
+// Quick GIF test: ./DotJazz gif <path-to-gif>
+if (args.Length == 2 && args[0] == "gif")
+{
+    var gifPath = args[1];
+    if (!File.Exists(gifPath))
+    {
+        Console.Error.WriteLine($"File not found: {gifPath}");
+        return 1;
+    }
+
+    AjazzKeyboard? keyboard = null;
+    foreach (var device in await enumerator.GetDevicesAsync())
+    {
+        keyboard = await KeyboardRegistry.TryOpenAsync(device, enumerator);
+        if (keyboard is not null) break;
+    }
+
+    if (keyboard is null)
+    {
+        Console.Error.WriteLine("No supported keyboard found.");
+        return 1;
+    }
+
+    if (keyboard.Screen is null)
+    {
+        Console.Error.WriteLine($"{keyboard.Name} does not have a screen.");
+        await keyboard.DisposeAsync();
+        return 1;
+    }
+
+    Console.WriteLine($"Found: {keyboard.Manufacturer} {keyboard.Name} ({keyboard.Screen.Width}x{keyboard.Screen.Height}) MaxFrames:{keyboard.Screen.MaxGifFrames}!");
+    Console.WriteLine("Converting GIF...");
+
+    var frames = FrameConversion.ConvertGif(gifPath, keyboard.Screen);
+    Console.WriteLine($"Converted {frames.Count} frames, sending to keyboard...");
+    Console.WriteLine("Uploading GIF, Ctrl+C to stop...");
+
+    var cts = new CancellationTokenSource();
+    Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
+
+    try
+    {
+        await KeyboardCommands.For(keyboard).SendGifAsync(frames, cts.Token);
+    }
+    catch (OperationCanceledException) { }
+
+    await keyboard.DisposeAsync();
+    return 0;
+}
+
+// Locate config.toml: next to the binary takes priority, then current directory.
+static string? FindConfig()
+{
+    var candidates = new[]
+    {
+        Path.Combine(AppContext.BaseDirectory, "config.toml"),
+        Path.Combine(Directory.GetCurrentDirectory(), "config.toml"),
+        FindInParents(AppContext.BaseDirectory, "config.toml"),
+    };
+    return candidates.FirstOrDefault(p => p is not null && File.Exists(p));
+}
+
+static string? FindInParents(string start, string filename)
+{
+    var dir = new DirectoryInfo(start);
+    while (dir is not null)
+    {
+        var candidate = Path.Combine(dir.FullName, filename);
+        if (File.Exists(candidate)) return candidate;
+        dir = dir.Parent;
+    }
+    return null;
+}
+
+var configPath = FindConfig();
+
+string configText;
+try
+{
+    if (configPath is null)
+        throw new FileNotFoundException(
+            "config.toml not found next to the binary or in the current directory.");
+
+    Directory.SetCurrentDirectory(Path.GetDirectoryName(configPath)!);
+    configText = File.ReadAllText(configPath);
+}
+catch (Exception ex)
+{
+    using var bootstrap = LoggerFactory.Create(b => b.AddConsole().SetMinimumLevel(LogLevel.Debug));
+    bootstrap.CreateLogger("DotJazz").LogError("Failed to read config.toml: {Error}", ex.Message);
+    return 1;
+}
+
+AppConfig config;
+try
+{
+    config = AppConfig.ParseToml(configText);
+}
+catch (Exception ex)
+{
+    using var bootstrap = LoggerFactory.Create(b => b.AddConsole().SetMinimumLevel(LogLevel.Debug));
+    bootstrap.CreateLogger("DotJazz").LogError("Failed to parse config.toml: {Error}", ex.Message);
+    return 1;
+}
+
+var logLevel = config.Debug.LogLevel.ToLowerInvariant() switch
+{
+    "trace"                  => LogLevel.Trace,
+    "debug"                  => LogLevel.Debug,
+    "info" or "information"  => LogLevel.Information,
+    "warn" or "warning"      => LogLevel.Warning,
+    "error"                  => LogLevel.Error,
+    _                        => LogLevel.Debug,
+};
+
+using var loggerFactory = LoggerFactory.Create(b =>
+    b.AddConsole().SetMinimumLevel(logLevel));
+
+var log = loggerFactory.CreateLogger<KeyboardTask>();
+log.LogInformation("Starting DotJazz...");
+
+await using var task = new KeyboardTask(config, enumerator, log);
+
+Console.CancelKeyPress += (_, e) =>
+{
+    e.Cancel = true;
+    log.LogInformation("Shutting down...");
+    // Sync-blocking DisposeAsync here is fine — this is the native console
+    // app on a real threadpool, not single-threaded WASM. CancelKeyPress's
+    // handler signature is sync void, so this can't be awaited directly.
+    task.DisposeAsync().AsTask().GetAwaiter().GetResult();
+};
+
+await task.RunAsync();
+return 0;

@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="DotJazz.Core/DotJazz.Core.csproj" />
+  <Project Path="DotJazz.HidSharp/DotJazz.HidSharp.csproj" />
+  <Project Path="DotJazz.csproj" />
+  <Project Path="DotJazz.WebHid/DotJazz.WebHid.csproj" />
+</Solution>

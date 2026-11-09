@@ -1,0 +1,169 @@
+// Wraps a native HIDDevice with the methods DotJazz.WebHid's C# classes call
+// via IJSObjectReference. One wrapper instance is created per device and its
+// JS-side object reference is handed back to .NET (Blazor keeps it alive on
+// the JS side and lets C# call methods on it directly).
+function wrapDevice(device) {
+    // Buffers the most recent input report so ReadAsync (which has no native
+    // WebHID equivalent — reports arrive as events) can await one.
+    let pendingResolvers = [];
+    let lastReport = null;
+
+    device.addEventListener('inputreport', (event) => {
+        const data = new Uint8Array(event.data.buffer);
+        lastReport = data;
+        const resolvers = pendingResolvers;
+        pendingResolvers = [];
+        resolvers.forEach(r => r(data));
+    });
+
+    return {
+        describe() {
+            console.log('collections:', device.collections.map(c => ({
+                usagePage: c.usagePage.toString(16),
+                usage: c.usage.toString(16)
+            })));
+            return {
+                vendorId: device.vendorId,
+                productId: device.productId,
+                // A single HIDDevice can declare multiple top-level
+                // collections in one report descriptor (e.g. a standard
+                // 0x01 keyboard collection alongside a vendor-specific
+                // config collection). Prefer a vendor-defined usage page
+                // (0xFF00-0xFFFF) since that's what config-channel devices
+                // like AjazzKeyboard actually match against — falling back
+                // to the first collection only if none is vendor-defined.
+                usagePage: device.collections?.find(c => c.usagePage >= 0xFF00)?.usagePage
+                    ?? device.collections?.[0]?.usagePage
+                    ?? 0,
+                productName: device.productName,
+                // WebHID has no concept of a device path; opened === identity here.
+                devicePath: `${device.vendorId}:${device.productId}:${device.productName}`,
+            };
+        },
+
+        async open() {
+            if (!device.opened) await device.open();
+        },
+
+        async sendReport(reportId, data) {
+            try {
+                await device.sendReport(reportId, new Uint8Array(data));
+            } catch (e) {
+                console.error(`[webhid] sendReport(id=${reportId}) FAILED:`, e);
+                throw e;
+            }
+        },
+
+        async sendFeatureReport(reportId, data) {
+            if (window.WebHid?.logReports) {
+                console.log(`[webhid] setFeature(${reportId}):`,
+                    Array.from(data, b => b.toString(16).padStart(2, '0')).join(' '));
+            }
+            try {
+                await device.sendFeatureReport(reportId, new Uint8Array(data));
+            } catch (e) {
+                console.error(`[webhid] sendFeatureReport(id=${reportId}) FAILED:`, e);
+                throw e;
+            }
+        },
+
+        async receiveFeatureReport(reportId) {
+            try {
+                const view = await device.receiveFeatureReport(reportId);
+                const bytes = new Uint8Array(view.buffer);
+                if (window.WebHid?.logReports) {
+                    console.log(`[webhid] getFeature(${reportId}):`,
+                        Array.from(bytes, b => b.toString(16).padStart(2, '0')).join(' '));
+                }
+                return bytes;
+            } catch (e) {
+                // Core swallows ACK failures (same as native HID timeouts), so
+                // without this log a device that never answers GET_REPORT is
+                // invisible — which makes protocol bugs impossible to diagnose.
+                console.warn(`[webhid] receiveFeatureReport(id=${reportId}) failed:`, e);
+                throw e;
+            }
+        },
+
+        // timeoutMs: how long to wait for the next inputreport event before
+        // giving up and returning null (Core treats this the same as the
+        // try/catch-swallowed timeouts it already tolerates on native HID).
+        receiveReport(timeoutMs) {
+            return new Promise((resolve) => {
+                let settled = false;
+                const timer = setTimeout(() => {
+                    if (settled) return;
+                    settled = true;
+                    resolve(null);
+                }, timeoutMs);
+
+                pendingResolvers.push((data) => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(timer);
+                    resolve(Array.from(data));
+                });
+            });
+        },
+
+        async close() {
+            if (device.opened) await device.close();
+        },
+    };
+}
+
+// Blazor's JS interop only auto-tracks a JS object as an IJSObjectReference
+// when it's the single, top-level return value of an interop call. Returning
+// a plain array of wrapped-device objects (e.g. `devices.map(wrapDevice)`)
+// breaks: Blazor tries to JSON-deserialize each array element looking for
+// the internal `__jsObjectId` marker, doesn't find it on our plain objects,
+// and throws "Required property __jsObjectId not found."
+//
+// The fix: return ONE object (a "device list") that itself gets tracked
+// correctly as a single IJSObjectReference, and expose getLength()/get(i)
+// so the C# side can pull each device out individually — each single
+// device returned by get(i) is, in turn, a single top-level return value
+// and gets tracked correctly too.
+function wrapDeviceList(devices) {
+    const wrapped = devices.map(wrapDevice);
+    return {
+        getLength() {
+            return wrapped.length;
+        },
+        get(index) {
+            return wrapped[index];
+        },
+    };
+}
+
+window.WebHid = {
+    // Toggle from the DevTools console: `WebHid.logReports = false`.
+    // Logs every feature report written/read so protocol issues on real
+    // hardware are visible without a serial sniffer.
+    logReports: true,
+
+    isSupported() {
+        return 'hid' in navigator;
+    },
+
+    async getDevices() {
+        const devices = await navigator.hid.getDevices();
+        return wrapDeviceList(devices);
+    },
+
+    async requestDevice(filters) {        // Per the WebHID spec and Chrome's actual implementation, an empty
+        // filters array (not an array with an empty object!) is what shows
+        // all connected devices in the chooser. Chrome rejects a filter
+        // object with zero properties ("A filter must provide a property
+        // to filter by"), even though the spec text says it should match
+        // anything — so don't synthesize [{}] when no VID/PID is known.
+        // Accept an array of filters, a single filter object (defensive —
+        // Blazor params-spread mishaps) or nothing (= show all devices).
+        const effectiveFilters = Array.isArray(filters) ? filters : (filters ? [filters] : []);
+        // MUST be called synchronously from a real user gesture on the .NET
+        // side (no prior `await` in the click handler) or the browser denies
+        // the permission prompt with "must be handling a user gesture".
+        const devices = await navigator.hid.requestDevice({ filters: effectiveFilters });
+        return wrapDeviceList(devices);
+    },
+};

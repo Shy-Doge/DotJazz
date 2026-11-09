@@ -1,0 +1,106 @@
+namespace DotJazz.Core.Utils;
+
+/// <summary>
+/// In-memory shadow of the AK980's normal-layer key remap table.
+///
+/// The firmware stores 128 key slots (indices 0–127). Slot 0 is unused;
+/// slots 1–123 correspond to physical keys identified by the key_index /
+/// light_index field in rgb-keyboard.xml. Slots 124–127 are padding.
+///
+/// Each slot is 4 bytes: [page=0x02, 0x00, HID_keycode, 0x00].
+/// All-zero means "use default firmware behaviour" (no remap).
+///
+/// Protocol confirmed from USB captures:
+///   slot_index   = key_index (from XML, == light_index)
+///   batch_pos    = (key_index - 1) / 16    (0-based, relative within 8-packet window)
+///   entry        = key_index % 16          (0-based entry within a 64-byte batch packet)
+///   byte_offset  = entry * 4               (byte offset within the 64-byte batch packet)
+/// </summary>
+public sealed class KeyRemapTable
+{
+    // 128 slots × 4 bytes each
+    private const int SlotCount  = 128;
+    private const int SlotBytes  = 4;
+    private const int TableBytes = SlotCount * SlotBytes; // 512
+
+    private readonly byte[] _table = new byte[TableBytes];
+
+    // ------------------------------------------------------------------ //
+    //  Public API                                                          //
+    // ------------------------------------------------------------------ //
+
+    /// <summary>
+    /// Remap <paramref name="keyIndex"/> to output <paramref name="hidKeycode"/>.
+    /// Use <paramref name="hidKeycode"/> = 0 to clear an existing remap and
+    /// restore the key's default firmware behaviour.
+    /// </summary>
+    /// <param name="keyIndex">
+    ///   key_index from rgb-keyboard.xml (1–123). Must be a valid key index.
+    /// </param>
+    /// <param name="hidKeycode">
+    ///   HID keyboard usage code (e.g. 0x1C = Y, 0x29 = ESC). 0 clears.
+    /// </param>
+    public void Set(int keyIndex, byte hidKeycode)
+    {
+        ValidateKeyIndex(keyIndex);
+        int offset = keyIndex * SlotBytes;
+        if (hidKeycode == 0)
+        {
+            // Clear — restore default
+            _table[offset]     = 0x00;
+            _table[offset + 1] = 0x00;
+            _table[offset + 2] = 0x00;
+            _table[offset + 3] = 0x00;
+        }
+        else
+        {
+            _table[offset]     = 0x02; // HID page: keyboard
+            _table[offset + 1] = 0x00; // reserved
+            _table[offset + 2] = hidKeycode;
+            _table[offset + 3] = 0x00; // reserved
+        }
+    }
+
+    /// <summary>Clear all remaps, restoring every key to its default.</summary>
+    public void Clear() => Array.Clear(_table, 0, TableBytes);
+
+    /// <summary>
+    /// Build the 8 × 64-byte data packets that represent the current remap
+    /// table, ready to be sent over HID.
+    ///
+    /// The shadow table slots map directly onto the packet window:
+    ///   packet[batch_pos][entry * 4 .. entry * 4 + 3]
+    ///     = _table[key_index * 4 .. key_index * 4 + 3]
+    /// where batch_pos = (key_index - 1) / 16  and  entry = key_index % 16.
+    ///
+    /// Equivalently, packet[b] == _table[(b*16)*4 .. ((b+1)*16)*4 - 1],
+    /// i.e. each 64-byte packet is just a direct slice of the shadow table
+    /// (16 slots × 4 bytes = 64 bytes), offset by 0 because slot 0 (unused)
+    /// lands in packet 0 entry 0, and entry 0's byte offset is 0.
+    /// </summary>
+    public byte[][] BuildPackets()
+    {
+        const int BatchCount  = 8;
+        const int PacketBytes = 64; // 16 slots × 4 bytes
+
+        var packets = new byte[BatchCount][];
+        for (int b = 0; b < BatchCount; b++)
+        {
+            var pkt = new byte[PacketBytes];
+            Buffer.BlockCopy(_table, b * PacketBytes, pkt, 0, PacketBytes);
+            packets[b] = pkt;
+        }
+        return packets;
+    }
+
+    // ------------------------------------------------------------------ //
+    //  Helpers                                                             //
+    // ------------------------------------------------------------------ //
+
+    private static void ValidateKeyIndex(int keyIndex)
+    {
+        if (keyIndex < 1 || keyIndex > 123)
+            throw new ArgumentOutOfRangeException(nameof(keyIndex),
+                $"key_index must be 1–123 (got {keyIndex}).");
+    }
+}

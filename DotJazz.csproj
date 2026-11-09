@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <TargetFramework>net10.0</TargetFramework>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <Compile Remove="DotJazz.Core/**/*.cs" />
+        <Compile Remove="DotJazz.HidSharp/**/*.cs" />
+        <Compile Remove="DotJazz.WebHid/**/*.cs" />
+        <Compile Remove="DotJazz.Blazor/**/*.cs" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.Extensions.Logging.Console" Version="10.0.9" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="DotJazz.Core/DotJazz.Core.csproj" />
+        <ProjectReference Include="DotJazz.HidSharp/DotJazz.HidSharp.csproj" />
+    </ItemGroup>
+</Project>

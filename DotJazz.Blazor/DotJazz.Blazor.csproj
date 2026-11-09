@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>DotJazz.Blazor</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.0" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="10.0.0" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Adjust these relative paths if DotJazz.Blazor doesn't sit next to the others -->
+    <ProjectReference Include="..\DotJazz.Core\DotJazz.Core.csproj" />
+    <ProjectReference Include="..\DotJazz.WebHid\DotJazz.WebHid.csproj" />
+  </ItemGroup>
+
+  <!-- GitHub Pages has no SPA rewrite: the standard fallback is serving
+       404.html (a copy of index.html) for unknown paths, with Home.razor's
+       catch-all route rendering the app. Generated at publish time so it
+       can never drift from index.html. -->
+  <Target Name="Copy404Fallback" AfterTargets="Publish">
+    <Copy SourceFiles="$(PublishDir)wwwroot/index.html"
+          DestinationFiles="$(PublishDir)wwwroot/404.html" />
+  </Target>
+
+</Project>
