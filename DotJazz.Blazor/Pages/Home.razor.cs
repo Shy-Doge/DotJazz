@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.JSInterop;
+using System.Reflection;
 using DotJazz.Blazor.Models;
 using DotJazz.Blazor.Services;
 using DotJazz.Core.Enums;
@@ -23,7 +24,10 @@ public partial class Home
 
     private bool _connecting;
     private Effect _effect = Effect.Static;
-    private string _hexColor = "#5b9dd9";
+    // Brand red, not the template blue this started as: the accent now follows the
+    // selection even while disconnected, so this is also the colour a first-time visitor
+    // sees across the whole UI.
+    private string _hexColor = BrandRed;
 
     // GIF modal state
     private bool _showGifModal;
@@ -647,12 +651,15 @@ public partial class Home
     };
 
     // ---- Theme accent ----
-    // Brand red while disconnected; the selected effect color once connected.
+    // The selected effect colour, always. This used to fall back to brand red while
+    // disconnected, which read as a bug: the accent, the favicon and the background wash
+    // all read --steel, so a colour restored from the last session drove the picker but
+    // none of them, and they only snapped in once a device was attached. The selection is
+    // the selection whether or not a keyboard is plugged in.
     // Effects with no single colour (Spectrum, Colourful) or no light at all (LED Off)
     // stay brand red — see HasPickedColor.
     private const string BrandRed = "#e10600";
-    private string ThemeAccent =>
-        Session.IsConnected && HasPickedColor ? _hexColor : BrandRed;
+    private string ThemeAccent => HasPickedColor ? _hexColor : BrandRed;
     private string ThemeAccentDim => ScaleHex(ThemeAccent, 0.45);
 
     private static string ScaleHex(string hex, double f)
@@ -666,6 +673,31 @@ public partial class Home
         }
         catch { return hex; }
     }
+
+    // ---- Build stamp ----
+    // Which commit the running build came from. The SDK already appends the git
+    // revision to AssemblyInformationalVersion (IncludeSourceRevisionInInformational-
+    // Version, on by default), so there is nothing to generate: no version file that
+    // can drift from the code, no request to GitHub, and it stays honest on Pages
+    // because the assemblies are content-hashed — a new build is always a new file.
+    private static readonly string BuildSha = ReadBuildSha();
+
+    private static string ReadBuildSha()
+    {
+        var info = typeof(Home).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "";
+        var plus = info.IndexOf('+');
+        if (plus < 0) return "";                    // built from a tarball: no git to name
+        var sha = info[(plus + 1)..];
+        return sha.Length > 7 ? sha[..7] : sha;
+    }
+
+    // The repo's own address, shared by the header icon and the commit badge so they
+    // cannot drift. Written out rather than derived from the page URL: deriving only
+    // works on a *.github.io site, and both links should be right on localhost and on a
+    // custom domain too.
+    private const string RepoUrl = "https://github.com/Shy-Doge/DotJazz";
+    private string CommitUrl => $"{RepoUrl}/commit/{BuildSha}";
 
     // ---- GIF modal ----
     private void OpenGifModal()

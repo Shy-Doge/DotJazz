@@ -41,6 +41,10 @@
   --radius-key:6px;
   --unit: 46px;
   --gap: 6px;
+  /* The "+" grid, at full alpha. The body paints its own dimmer copy inline; this is
+     the same tile for .bg-fx to wear as a mask, so the colour wash can only land on a
+     mark that is already drawn. Keep the path in step with body's. */
+  --grid-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26'%3E%3Cpath d='M13 10.5v5M10.5 13h5' stroke='white' stroke-width='1'/%3E%3C/svg%3E");
 }
 
 /* Light mode (toggled by DotJazzTheme.setLight, persisted in settings).
@@ -82,6 +86,83 @@ html.light body{
           radial-gradient(ellipse 1200px 600px at 20% -10%, #ffffff 0%, transparent 60%),
           radial-gradient(ellipse 1000px 700px at 90% 110%, #e4e7ea 0%, transparent 55%),
           var(--bg-0);
+}
+
+/* ---------- BACKGROUND GRID FX ---------- */
+/* The "+" grid gets a slow diagonal wash of the selected colour, and a ring where you
+   click the background.
+
+   It is a mask, not a recolour. .bg-fx is a full-viewport layer wearing the same 26px
+   tile as the body at the same origin, so anything drawn inside it appears only on the
+   crosses and a tinted cross always lands on a drawn one. That is also why the wash is
+   a moving child of a still masked parent: move the masked element itself and the
+   crosses slide across the body's own grid instead of the colour moving over them.
+
+   Deliberately not wired to the speed slider. This is furniture, not an effect — it
+   should be the sort of thing you only notice when it stops. */
+.bg-fx{
+  position:fixed; inset:0; z-index:-1; pointer-events:none;
+  -webkit-mask-image:var(--grid-mask); mask-image:var(--grid-mask);
+  -webkit-mask-size:26px 26px; mask-size:26px 26px;
+}
+.bg-bands{
+  /* Oversized and turned about the viewport centre so no corner is ever uncovered.
+     The loop translates by exactly one gradient period, so there is no seam; the
+     translate rides inside the rotation, which is what makes the bands run diagonally
+     while the gradient itself stays axis-aligned.
+
+     The profile is a comet, not a stripe: the pattern snaps to full and then fades out
+     over 220px, because the element travels toward smaller gradient offsets — so what a
+     fixed point sees is light arriving all at once and draining away behind it. The
+     stops are convex rather than a straight ramp so the drain is quick at first and
+     crawls at the end, which is how a trail actually looks. */
+  position:absolute; left:-60%; top:-60%; width:220%; height:220%;
+  background:repeating-linear-gradient(180deg,
+      transparent 0 120px,
+      color-mix(in srgb, var(--steel) 10%, transparent) 200px,
+      color-mix(in srgb, var(--steel) 38%, transparent) 280px,
+      var(--steel) 340px);
+  opacity:.17;
+  animation:bg-drift 34s linear infinite;
+}
+@keyframes bg-drift{
+  from{ transform:rotate(45deg) translateY(0); }
+  to  { transform:rotate(45deg) translateY(340px); }
+}
+/* One ring per click, grown from the point that was hit and removed when it ends.
+   Scaling is the only thing that moves it, so it stays composited; the ring thickens
+   as it grows, which suits a ripple better than a fixed width would.
+
+   Linear on purpose. The first easing here started fast, and the ring was already
+   600px across a quarter-second after the click — it read as a flash somewhere out on
+   the board rather than as something leaving the cursor. */
+.bg-ring{
+  position:absolute; width:12px; height:12px; margin:-6px 0 0 -6px; border-radius:50%;
+  background:radial-gradient(circle, transparent 0 55%, var(--steel) 70% 90%, transparent 100%);
+  animation:bg-ring 2.8s linear forwards;
+}
+@keyframes bg-ring{
+  from{ transform:scale(1); opacity:.55; }
+  to  { transform:scale(240); opacity:0; }
+}
+/* The ring is only a couple of pixels wide when it starts, so it is effectively
+   invisible for its first few frames — nothing marked the spot the click landed on.
+   This does, and gets out of the way in half a second. */
+.bg-dot{
+  position:absolute; width:14px; height:14px; margin:-7px 0 0 -7px; border-radius:50%;
+  background:var(--steel);
+  animation:bg-dot .5s ease-out forwards;
+}
+@keyframes bg-dot{
+  from{ transform:scale(.6); opacity:.6; }
+  to  { transform:scale(2.4); opacity:0; }
+}
+/* A pale wash on white reads weaker than the same value on black. */
+html.light .bg-bands{ opacity:.24; }
+html.light .bg-ring { opacity:.7; }
+@media (prefers-reduced-motion:reduce){
+  .bg-bands{ animation:none; opacity:.07; }
+  .bg-ring, .bg-dot{ display:none; }
 }
 html.light .deck{
   box-shadow:
@@ -293,9 +374,17 @@ a.icon-btn:hover{ transform:none; color:var(--steel); border-color:var(--steel-d
 .stage{
   flex:1; display:flex; align-items:center; justify-content:center;
   padding:50px 30px; position:relative;
-  overflow:auto;
+  /* hidden, not auto. The board is panned by transform (see .deck), and the scroll
+     range auto would offer is worse than useless here: with the deck centred by
+     flex, zooming it past the stage measured 35px of range on a 1889px stage and
+     clamped scrollLeft at 0, so the left half of the board could not be reached. */
+  overflow:hidden;
   min-height:0;
+  cursor:grab;
 }
+/* While dragging. Keys keep their own pointer cursor, which is what makes
+   "drag anywhere that isn't a key" legible without having to explain it. */
+.stage.panning{ cursor:grabbing; -webkit-user-select:none; user-select:none; }
 .stage::before{ display:none; } /* + grid moved to body so glass panels show it */
 
 .deck{
@@ -307,6 +396,12 @@ a.icon-btn:hover{ transform:none; color:var(--steel); border-color:var(--steel-d
           0 40px 80px -20px rgba(0,0,0,.7),
           0 0 0 1px var(--line);
   position:relative;
+  /* The view script in index.html writes the zoom and these two offsets. 3d so the
+     deck becomes its own layer and a pan is a GPU offset — the alternative is
+     repainting 104 animating keys on every drag frame. The offsets arrive already
+     divided by the zoom, because Chrome scales an element's own transform by its
+     zoom: translate(30px) at zoom 1.5 moves 45 screen px (measured). */
+  transform:translate3d(var(--pan-x, 0px), var(--pan-y, 0px), 0);
 }
 .deck-label{
   /* Absolutely placed in the empty deck space right above the numpad block
@@ -323,6 +418,52 @@ a.icon-btn:hover{ transform:none; color:var(--steel); border-color:var(--steel-d
   animation:blink 1.6s infinite ease-in-out;
 }
 @keyframes blink{ 50%{opacity:.25;} }
+
+/* Zoom control for the preview. Floating in the stage's corner rather than in the
+   sidebar because it belongs to the canvas it acts on, and the stage is where the
+   gestures happen. Glass like the other overlays so it reads as furniture on top of
+   the board, not as part of it — and it is excluded from the drag for the same
+   reason. */
+.view-ctrl{
+  position:absolute; right:16px; bottom:14px; z-index:5;
+  display:flex; align-items:center; gap:1px;
+  padding:3px; border-radius:9px;
+  background:var(--glass); border:1px solid var(--line);
+  backdrop-filter:blur(8px);
+  font-family:'JetBrains Mono', monospace;
+}
+.view-ctrl button{
+  display:flex; align-items:center; justify-content:center;
+  width:25px; height:22px; border:none; border-radius:6px;
+  background:none; color:var(--ink-2); cursor:pointer;
+  font-family:inherit; font-size:14px; line-height:1; transition:.12s;
+}
+.view-ctrl button:hover{ background:var(--hover); color:var(--ink-0); }
+.view-zoom{
+  min-width:46px; text-align:center; font-size:10.5px;
+  letter-spacing:.5px; color:var(--ink-1); cursor:text;
+}
+/* The readout doubles as a field on double-click. The wheel is the fast way to get
+   near a size; this is the only way to land on an exact one. */
+.view-zoom input{
+  width:44px; padding:1px 2px; outline:none;
+  background:var(--input); border:1px solid var(--steel); border-radius:5px;
+  color:var(--ink-0); font-family:inherit; font-size:10.5px; letter-spacing:.5px;
+  text-align:center;
+}
+
+/* Which commit this running build came from, in the stage's other corner and dressed
+   the same so the two read as one set of canvas furniture. It links out to the commit
+   on GitHub; the title carries the full sha. */
+.build-tag{
+  position:absolute; left:18px; bottom:14px; z-index:5;
+  padding:4px 9px; border-radius:8px;
+  background:var(--glass); border:1px solid var(--line);
+  backdrop-filter:blur(8px);
+  font-family:'JetBrains Mono', monospace; font-size:10.5px; letter-spacing:.5px;
+  color:var(--ink-2); text-decoration:none; transition:.12s;
+}
+.build-tag:hover{ color:var(--ink-0); border-color:var(--steel-dim); }
 
 #keyboard{ display:flex; flex-direction:column; gap:var(--gap); }
 .krow{ display:flex; gap:var(--gap); }

@@ -18,7 +18,9 @@ public sealed class SettingsService
     public sealed class Snapshot
     {
         public int Effect { get; set; }
-        public string HexColor { get; set; } = "#5b9dd9";
+        // Matches Home's default selection. Kept in step so a blob written by an older
+        // build, or one with the field missing, restores the same colour the UI shows.
+        public string HexColor { get; set; } = "#e10600";
         public int Speed { get; set; }
         public int Brightness { get; set; }
         public int Direction { get; set; }
