@@ -40,6 +40,15 @@ public enum Effect
     // AK980
     // Spectrum, Breath, Ripples, Glittering, Falling, Colourful, Outward, Scrolling,
     // Rolling, Rotating, Explode, Launch, Flowing, Pulsating
+
+    // Confirmed against the vendor effect list, which turns out to be ordered by
+    // wire code: 1 Static … 19 Shuttle, 20 LED Off. SingleOn/SingleOff fill the
+    // Standard gaps at 2 and 3 — dark board with one key lighting on press and
+    // fading out, and its inverse. LED Off is a real blank mode, not brightness 0.
+    SingleOn, SingleOff, LedOff,
+    // Direct (AK820) skips code 6. No vendor list for that family, so it stays a
+    // probe; the number in the name is the wire code.
+    Test6,
 }
 
 /// <summary>Parsed color: either an RGB triplet or "rainbow".</summary>
@@ -160,17 +169,19 @@ public sealed class RgbConfig : IEquatable<RgbConfig>
                 Effect.Stars => 10, Effect.Flowers => 11, Effect.Roll => 12,
                 Effect.Wave => 13, Effect.Cartoon => 14, Effect.Rain => 15,
                 Effect.Scan => 16, Effect.Surmount => 17, Effect.Speed => 18,
+                Effect.Test6 => 6,
                 _ => null,
             };
 
         return effect switch
         {
-            Effect.Static => 1, Effect.Glittering => 4, Effect.Falling => 5,
+            Effect.Static => 1, Effect.SingleOn => 2, Effect.SingleOff => 3,
+            Effect.Glittering => 4, Effect.Falling => 5,
             Effect.Colourful => 6, Effect.Breath => 7, Effect.Spectrum => 8,
             Effect.Outward => 9, Effect.Scrolling => 10, Effect.Rolling => 11,
             Effect.Rotating => 12, Effect.Explode => 13, Effect.Launch => 14,
             Effect.Ripples => 15, Effect.Flowing => 16, Effect.Pulsating => 17,
-            Effect.Tilt => 18, Effect.Shuttle => 19,
+            Effect.Tilt => 18, Effect.Shuttle => 19, Effect.LedOff => 20,
             _ => null,
         };
     }

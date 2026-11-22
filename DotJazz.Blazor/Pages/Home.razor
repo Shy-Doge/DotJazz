@@ -8,7 +8,7 @@
 @implements IDisposable
 
 @* Page accent: Ajazz brand red while disconnected; the selected effect color
-   once connected (Spectrum has no single color, so it keeps the brand red).
+   once connected (effects with no single color keep the brand red).
    Later :root rules win over app.css, so this overrides the defaults. *@
 <style id="theme-vars">
     :root{ --steel:@ThemeAccent; --steel-dim:@ThemeAccentDim; --accent:@ThemeAccent; }
@@ -74,7 +74,7 @@
                     <span class="live-tag">LIVE</span>
                 }
             </div>
-            <div id="keyboard" class="@EffectPreviewClass" style="@EffectPreviewStyle">
+            <div id="keyboard" class="@EffectPreviewClass @DirectionClass" style="@EffectPreviewStyle">
                 @for (int r = 0; r < KeyboardLayout.Rows.Count; r++)
                 {
                     var row = KeyboardLayout.Rows[r];
@@ -94,27 +94,37 @@
                             {
                                 var remapped = key.KeyIndex.HasValue && Session.KeyRemaps.ContainsKey(key.KeyIndex.Value);
                                 var isTall = key.Class?.Contains("h-2") == true;
-                                var hue = $"--fx-hue:{SpectrumHueDeg(row, c, r):F0}deg";
+                                var fx = KeyFxStyle(row, c, r);
                                 @if (isTall)
                                 {
                                     <div class="key-slot">
                                         <div class="key @key.Class @(Session.IsConnected ? "remappable" : "") @(remapped ? "remapped" : "")"
-                                             style="@hue" data-tip="@KeyTooltip(key)" data-keycode="@key.HidCode?.ToString("x2")"
+                                             style="@fx" data-tip="@KeyTooltip(key)" data-keycode="@key.HidCode?.ToString("x2")"
                                              @onclick="() => OnKeyClicked(key)">
                                             <div class="glow"></div>
                                             <div class="underglow"></div>
                                             <span class="legend">@key.Label</span>
+                                            <div class="halo"></div>
+                                            @* Colourful's second colour tank. Hidden unless
+                                               that effect is on, and appended last so the
+                                               four layers above keep the child indices
+                                               index.html's flash() destructures. *@
+                                            <div class="glow tankb"></div>
+                                            <div class="underglow tankb"></div>
                                         </div>
                                     </div>
                                 }
                                 else
                                 {
                                     <div class="key @key.Class @(Session.IsConnected ? "remappable" : "") @(remapped ? "remapped" : "")"
-                                         style="@hue" data-tip="@KeyTooltip(key)" data-keycode="@key.HidCode?.ToString("x2")"
+                                         style="@fx" data-tip="@KeyTooltip(key)" data-keycode="@key.HidCode?.ToString("x2")"
                                          @onclick="() => OnKeyClicked(key)">
                                         <div class="glow"></div>
                                         <div class="underglow"></div>
                                         <span class="legend">@key.Label</span>
+                                        <div class="halo"></div>
+                                        <div class="glow tankb"></div>
+                                        <div class="underglow tankb"></div>
                                     </div>
                                 }
                             }
@@ -156,7 +166,7 @@
                     <div class="section-body"><div class="section-inner">
                         <div class="screen-actions">
                             <button class="gif-upload-btn" @onclick="OpenGifModal">
-                                <span>🖼</span><span>Upload GIF</span>
+                                <span>🖼</span><span>Upload Image</span>
                             </button>
                             @if (kb.Features.HasFlag(KeyboardFeatures.TimeSync))
                             {
@@ -171,7 +181,7 @@
                 <hr class="div" />
             }
 
-            <div class="section @(Open("rgb") ? "" : "closed")">
+            <div class="section @(Open("rgb") ? "" : "closed") @(_effectMenuOpen ? "menu-open" : "")">
                 <div class="panel-title collapsible" @onclick='() => ToggleSection("rgb")'>
                     RGB Effects@(Chevron)
                 </div>
@@ -211,46 +221,54 @@
                             </div>
                         }
                     </div>
+                    <div class="hint">Lists every effect this protocol can send. If one does nothing, your keyboard's firmware doesn't have it.</div>
                 </div>
 
-                @if (_effect != Effect.Spectrum)
+                @* LED Off blanks the LEDs, so colour, speed, brightness and
+                   direction are all meaningless — the panel keeps only the picker. *@
+                @if (_effect != Effect.LedOff)
                 {
-                    <div class="field">
-                        <label>Color</label>
-                        <div class="color-row">
-                            <input type="color" value="@_hexColor" @oninput="OnColorChanged" />
-                            <span class="hex" id="hex-label">@_hexColor.ToUpperInvariant()</span>
+                    @* Spectrum and Colourful paint many colours at once, so there is no
+                       colour to pick. See HasPickedColor. *@
+                    @if (HasPickedColor)
+                    {
+                        <div class="field">
+                            <label>Color</label>
+                            <div class="color-row">
+                                <input type="color" value="@_hexColor" @oninput="OnColorChanged" />
+                                <span class="hex" id="hex-label">@_hexColor.ToUpperInvariant()</span>
+                            </div>
                         </div>
-                    </div>
-                }
+                    }
 
-                @* Static has no animation, so speed is meaningless there.
-                   Slider is flipped: right = faster (Speed enum counts down). *@
-                @if (_effect != Effect.Static)
-                {
+                    @* Static has no animation, so speed is meaningless there.
+                       Slider is flipped: right = faster (Speed enum counts down). *@
+                    @if (_effect != Effect.Static)
+                    {
+                        <div class="field">
+                            <label>Speed <span class="val">@(5 - (int)Session.Rgb.Speed)</span></label>
+                            <input type="range" min="0" max="5" value="@(5 - (int)Session.Rgb.Speed)"
+                                   style="--fill:@(Pct(5 - (int)Session.Rgb.Speed, 0, 5))%" @oninput="OnSpeedChanged" />
+                        </div>
+                    }
+
                     <div class="field">
-                        <label>Speed <span class="val">@(5 - (int)Session.Rgb.Speed)</span></label>
-                        <input type="range" min="0" max="5" value="@(5 - (int)Session.Rgb.Speed)"
-                               style="--fill:@(Pct(5 - (int)Session.Rgb.Speed, 0, 5))%" @oninput="OnSpeedChanged" />
+                        <label>Brightness <span class="val">@((int)Session.Rgb.Brightness)</span></label>
+                        <input type="range" min="0" max="5" value="@((int)Session.Rgb.Brightness)"
+                               style="--fill:@(Pct((int)Session.Rgb.Brightness, 0, 5))%" @oninput="OnBrightnessChanged" />
+                    </div>
+
+                    <div class="field">
+                        <label>Direction</label>
+                        <div class="segmented">
+                            <button class="@(Session.Rgb.Direction == Direction.LeftToRight ? "active" : "")"
+                                    @onclick='() => SetDirection(Direction.LeftToRight)'>→</button>
+                            <button class="@(Session.Rgb.Direction == Direction.RightToLeft ? "active" : "")"
+                                    @onclick='() => SetDirection(Direction.RightToLeft)'>←</button>
+                        </div>
+                        <div class="hint">This keyboard's protocol only supports left/right direction.</div>
                     </div>
                 }
-
-                <div class="field">
-                    <label>Brightness <span class="val">@((int)Session.Rgb.Brightness)</span></label>
-                    <input type="range" min="0" max="5" value="@((int)Session.Rgb.Brightness)"
-                           style="--fill:@(Pct((int)Session.Rgb.Brightness, 0, 5))%" @oninput="OnBrightnessChanged" />
-                </div>
-
-                <div class="field">
-                    <label>Direction</label>
-                    <div class="segmented">
-                        <button class="@(Session.Rgb.Direction == Direction.LeftToRight ? "active" : "")"
-                                @onclick='() => SetDirection(Direction.LeftToRight)'>→</button>
-                        <button class="@(Session.Rgb.Direction == Direction.RightToLeft ? "active" : "")"
-                                @onclick='() => SetDirection(Direction.RightToLeft)'>←</button>
-                    </div>
-                    <div class="hint">This keyboard's protocol only supports left/right direction.</div>
-                </div>
 
                 </div></div>
             </div>
@@ -298,23 +316,26 @@
     </aside>
 </div>
 
-@* ===================== GIF upload modal ===================== *@
+@* ===================== Screen image upload modal ===================== *@
 @if (_showGifModal)
 {
     <div class="modal-overlay" @onclick="CloseGifModal">
         <div class="modal" @onclick:stopPropagation="true">
             <div class="modal-header">
-                <h2>Upload GIF</h2>
+                <h2>Upload Image</h2>
                 <button class="modal-close" @onclick="CloseGifModal">✕</button>
             </div>
 
             @if (_gifFileName is null)
             {
+                @* Formats both ImageSharp and the browser's <img> can decode, so
+                   the preview always shows something. TIFF and TGA decode on our
+                   side but Chrome cannot render them, so they are left out. *@
                 <label class="dropzone">
-                    <InputFile OnChange="OnGifFileSelected" accept=".gif" />
+                    <InputFile OnChange="OnGifFileSelected" accept=".gif,.png,.jpg,.jpeg,.bmp,.webp" />
                     <span class="dz-icon">⇪</span>
-                    <span>Drop a GIF here or click to browse</span>
-                    <span class="dz-hint">@(Session.Keyboard?.Screen is { } s ? $"{s.Width}×{s.Height} · up to {s.MaxGifFrames} frames" : "")</span>
+                    <span>Drop an image here or click to browse</span>
+                    <span class="dz-hint">@(Session.Keyboard?.Screen is { } s ? $"{s.Width}×{s.Height} · GIF, PNG, JPEG, BMP, WebP · up to {s.MaxGifFrames} frames" : "")</span>
                 </label>
             }
             else
@@ -336,7 +357,7 @@
                     <div class="progress-label"><span>@(Session.GifUploadPhase ?? "Uploading…")</span><span>@((int)(progress * 100))%</span></div>
                     @if (Session.GifUploadPhase == "Converting…")
                     {
-                        <div class="hint" style="margin-top:8px">Decoding and resizing every frame — big GIFs can take a few seconds. Not stuck!</div>
+                        <div class="hint" style="margin-top:8px">Decoding and resizing every frame — big animations can take a few seconds. Not stuck!</div>
                     }
                 }
             }

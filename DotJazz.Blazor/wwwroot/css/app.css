@@ -12,6 +12,10 @@
   --ink-0:#eceef0;
   --ink-1:#a7acb3;
   --ink-2:#6d7278;
+  /* What a key's legend settles to when the backlight is off. Bound to --ink-0
+     so it flips with the theme: near-white on dark caps, near-black on light
+     ones. Late binding — only :root needs to declare it. */
+  --legend-unlit: var(--ink-0);
   /* semantic surfaces — every previously-hardcoded dark goes through one of
      these so the html.light block below can flip the whole UI. */
   --surface:#0c0d0e;
@@ -85,8 +89,9 @@ html.light .deck{
           0 30px 60px -25px rgba(35,40,48,.35),
           0 0 0 1px var(--line);
 }
-/* Backlight legends read as ink on the light caps; the glow halo still tints. */
-html.light .key .legend{ color:var(--ink-1); }
+/* Legends fade to --legend-unlit, which is --ink-0 and therefore already flips
+   with the theme — no light-mode override needed (and one here would outrank
+   .key .legend and freeze the colour, so the fade would stop working). */
 /* The green "connected" chip needs darker fills on white to keep contrast. */
 html.light .connect-btn.connected{
   background:linear-gradient(180deg, #d9f2e2 0%, #c2e6d1 100%);
@@ -333,15 +338,18 @@ a.icon-btn:hover{ transform:none; color:var(--steel); border-color:var(--steel-d
           inset 0 1px 0 rgba(255,255,255,.08),
           inset 0 -2px 3px rgba(0,0,0,.35),
           0 3px 0 var(--key-edge),
-          0 5px 8px rgba(0,0,0,.45),
-          0 0 calc(14px * var(--key-glow, 0)) var(--key-glow-color, transparent);
+          0 5px 8px rgba(0,0,0,.45);
   display:flex; align-items:flex-end; justify-content:flex-start;
   padding:6px 0 5px 8px;
   font-family:'JetBrains Mono', monospace; font-size:11px; font-weight:500;
   color:var(--ink-1); cursor:pointer;
   -webkit-user-select:none; user-select:none;
   transition:transform .06s ease, box-shadow .06s ease;
-  overflow:hidden; flex-shrink:0;
+  /* visible, not hidden: the cap halo has to spill outside the key, and it lives
+     on a .key .halo layer that overflow:hidden would clip away. The underglow
+     used to lean on this clipping; its pool blooming onto the deck reads better
+     anyway. */
+  overflow:visible; flex-shrink:0;
 }
 .key .legend{ position:relative; z-index:3; pointer-events:none; }
 
@@ -358,15 +366,23 @@ a.icon-btn:hover{ transform:none; color:var(--steel); border-color:var(--steel-d
           inset 0 1px 0 rgba(255,255,255,.08),
           inset 0 -1px 2px rgba(0,0,0,.45),
           0 0 0 var(--key-edge),
-          0 1px 3px rgba(0,0,0,.45),
-          0 0 calc(22px * var(--key-glow, 0)) var(--key-glow-color, transparent);
-  filter:brightness(1.25);
+          0 1px 3px rgba(0,0,0,.45);
+  /* Brighter cap while held — on the gradient, NOT with filter: brightness().
+     A filter turns .key into a stacking context, and then its negative-z light
+     layers (the halo and the pool) paint on top of the cap and flood it. */
+  background: linear-gradient(180deg,
+      color-mix(in srgb, var(--key-top) 86%, #fff) 0%,
+      color-mix(in srgb, var(--key-bottom) 86%, #fff) 100%);
+}
+/* Pressing widens the halo, which lives on the .halo layer below. */
+.key.pressed .halo, .key.click-pressed .halo{
+  box-shadow: 0 0 calc(22px * var(--key-glow, 0)) var(--key-glow-color, transparent);
 }
 
 /* Hover tooltip (key name + remap target). A single fixed-position element
-   appended to <body> by the delegated listener in index.html — a ::after
-   inside the key would be eaten by .key's overflow:hidden, which the
-   underglow needs clipped. */
+   appended to <body> by the delegated listener in index.html. It cannot live
+   inside the key: a tooltip has to clear everything between the key and the
+   viewport, and nothing within .key's stacking order can do that. */
 .key-tip{
   position:fixed; z-index:1000;
   background:var(--surface); border:1px solid var(--panel-edge);
@@ -379,12 +395,37 @@ a.icon-btn:hover{ transform:none; color:var(--steel); border-color:var(--steel-d
 .key-tip.show{ opacity:1; }
 .key.small-legend{ font-size:9.5px; }
 
+/* The cap's halo, on its own layer so an effect can fade it by opacity alone —
+   repainting a blurred box-shadow every frame is what made Breath stutter.
+   z-index:-1 puts it behind the cap, which is where .key's own outset shadow
+   used to paint; it works because .key is not a stacking context. Requires
+   .key{overflow:visible} — with hidden, this layer is clipped and the halo
+   silently disappears.
+
+   It is a real element, not a pseudo-element, for two reasons.
+
+   .key.remapped::after is the little red remap dot, and while the halo lived on a
+   pseudo-element the two merged into one box: the dot picked up inset:0, the halo's
+   box-shadow, and an opacity that faded with the backlight.
+
+   Worse, Chrome silently ignores the `pseudo` option on Element.animate() — the
+   animation just targets the element instead. A press effect fading the halo was
+   therefore fading the whole key cap, 0 → 1 → 0. Only a real element can be
+   animated, so the halo is one. */
+.key .halo{
+  position:absolute; inset:0; border-radius:var(--radius-key);
+  box-shadow: 0 0 calc(14px * var(--key-glow, 0)) var(--key-glow-color, transparent);
+  opacity: var(--fx-dim, 1);
+  pointer-events:none;
+  z-index:-1;
+}
+
 .key .glow{
   /* Backlight seen THROUGH the cap: light bleeds in from the bottom edge,
      the cap surface itself stays dark. */
   position:absolute; inset:0; border-radius:var(--radius-key);
   background: radial-gradient(130% 100% at 50% 118%, var(--key-color, transparent) 0%, transparent 62%);
-  opacity: calc(var(--key-glow, 0) * .8);
+  opacity: calc(var(--key-glow, 0) * .8 * var(--fx-dim, 1));
   z-index:1;
   transition: opacity .08s linear;
 }
@@ -393,89 +434,293 @@ a.icon-btn:hover{ transform:none; color:var(--steel); border-color:var(--steel-d
   position:absolute; left:6%; right:6%; bottom:-9px; height:16px;
   border-radius:50%;
   background: var(--key-color, transparent);
-  opacity: calc(var(--key-glow, 0) * 0.9);
-  filter: blur(7px); z-index:0; pointer-events:none;
+  opacity: calc(var(--key-glow, 0) * 0.9 * var(--fx-dim, 1));
+  filter: blur(7px);
+  /* Behind the cap, so only the part that spills onto the deck shows. At z-index
+     0 it painted over the cap's own background and washed its lower half blue —
+     the cap surface is meant to stay dark, with .glow providing the bleed. */
+  z-index:-2; pointer-events:none;
 }
 /* halo in the gaps between caps */
 
 /* legends lit by the backlight (falls back to the unlit ink when no color is set) */
+/* The colour a legend has when the backlight is fully on, and the endpoint the
+   fade starts from. Declared on #keyboard, not :root: a custom property's var()
+   substitutes at the element that *declares* it, and --key-color is set on
+   #keyboard, so a :root declaration would resolve to the fallback and never see
+   the chosen colour. Light mode pulls it toward ink — a saturated hue on a white
+   cap is hard to read. (A near-white backlight on a white cap has no answer; the
+   halo is what shows it there.) */
+#keyboard{ --legend-lit: var(--key-color, var(--ink-1)); }
+html.light #keyboard{ --legend-lit: color-mix(in srgb, var(--key-color, var(--ink-1)) 65%, var(--ink-0)); }
+
 .key .legend{
-  color: var(--key-color, var(--ink-1));
+  /* Backlit while the light is on, and fading to the theme's unlit ink as it
+     goes out, so the board keeps its labels at the bottom of a breath instead of
+     losing them. The colour is mixed, not the element's opacity: opacity would
+     fade the text into the cap rather than to ink. The glow shadow fades its
+     alpha for the same reason the cap halo's does. */
+  color: color-mix(in srgb, var(--legend-lit) calc(var(--fx-dim, 1) * 100%), var(--legend-unlit));
   text-shadow: var(--legend-shadow),
-      0 0 calc(7px * var(--key-glow, 0)) var(--key-glow-color, transparent);
+      0 0 calc(7px * var(--key-glow, 0))
+        color-mix(in srgb, var(--key-glow-color, transparent) calc(var(--fx-dim, 1) * 100%), transparent);
   transition: color .08s linear;
 }
 
 /* ---- Effect preview animations (classes set on #keyboard from the UI) ---- */
+
+/* Static dimmer for the whole backlight — halo, bleed and pool all multiply by
+   it, so an effect can pull the light down with one number instead of leaving
+   coloured rings around dark caps. Everything that doesn't set it leaves it at 1.
+
+   Do NOT animate it. It is inherited, so each frame invalidates every
+   declaration that reads it across the whole board — five per key, ~500 here —
+   and that recalc is what made Breath stutter. Effects fade the layers' own
+   opacity instead. */
+@property --fx-dim{ syntax:'<number>'; initial-value:1; inherits:true; }
+
 /* Static needs nothing: the bottom-bleed glow + lit legend is the effect. */
 
-/* Rainbow: every layer is a fixed red that hue-rotates over time; the
-   per-key --fx-hue offset (set in Home.razor from the key's position)
-   staggers each key's phase, so one continuous rainbow spans the keyboard
-   and sweeps. (A per-key sliding gradient looked like N separate rainbows.) */
+/* Spectrum: the whole board is ONE colour at a time and cycles through the wheel
+   together — it is NOT a rainbow spread (that's what the per-key --fx-hue phase
+   is for, and what Colourful will use).
+
+   One hue-rotate on the board replaces a filter on every key. The caps and deck
+   are achromatic, and hue-rotate leaves greys alone, so only the backlight, pool,
+   halo and lit legends move. */
+#keyboard.fx-spectrum{
+  /* Per-effect tempo, as with Breath: the slider is a neutral base and a full
+     hue wheel wants far longer than it. 4x gives 3.2s at fastest, 21.2s at
+     slowest. */
+  animation: fx-spectrum-cycle calc(var(--fx-speed, 3s) * 4) linear infinite;
+}
+@keyframes fx-spectrum-cycle{
+  from{ filter: hue-rotate(0deg); }
+  to  { filter: hue-rotate(360deg); }
+}
+
+/* Fixed red base for every light layer: Spectrum sends no --key-color, so the
+   hue-rotate above is what supplies the rest of the wheel. */
 #keyboard.fx-spectrum .key .glow{
   background: radial-gradient(130% 100% at 50% 118%, #f55 0%, transparent 62%);
-  animation: fx-hue var(--fx-speed, 3s) linear infinite;
 }
-#keyboard.fx-spectrum .key .underglow{
-  background: #f55;
-  animation: fx-hue-under var(--fx-speed, 3s) linear infinite;
-}
-#keyboard.fx-spectrum .key .legend{
-  color:#f55;
-  animation: fx-hue var(--fx-speed, 3s) linear infinite;
-}
-@keyframes fx-hue{
-  from{ filter: hue-rotate(var(--fx-hue, 0deg)); }
-  to  { filter: hue-rotate(calc(var(--fx-hue, 0deg) + 360deg)); }
-}
-@keyframes fx-hue-under{
-  from{ filter: blur(7px) hue-rotate(var(--fx-hue, 0deg)); }
-  to  { filter: blur(7px) hue-rotate(calc(var(--fx-hue, 0deg) + 360deg)); }
-}
+#keyboard.fx-spectrum .key .underglow{ background: #f55; }
+#keyboard.fx-spectrum .key .halo   { box-shadow: 0 0 calc(14px * var(--key-glow, 0)) #f55; }
+#keyboard.fx-spectrum .key .legend   { color: #f55; }
 
-#keyboard.fx-breath .key .glow{
-  animation: fx-breath-pulse var(--fx-speed, 3s) ease-in-out infinite;
-}
+/* --fx-speed is a neutral base from the slider (0.8s at fastest … 5.3s at
+   slowest). Effects have very different natural tempos, so each one scales it
+   rather than the slider trying to suit all of them. Breath is far slower than
+   the base: 4.8 times it, so a cycle reads as a long slow breath.
+
+   Each light layer animates its OWN property — opacity for the halo, bleed and
+   pool, colour for the legend — rather than the board animating the inherited
+   --fx-dim. Animating an inherited property invalidates every declaration that
+   reads it — five per key, ~500 on this board — and a style recalc of that size
+   every frame measured 31ms a frame against 7ms idle, which is what looked
+   jumpy. Per-element animations don't fan out. */
+#keyboard.fx-breath .key .halo,
+#keyboard.fx-breath .key .glow,
+#keyboard.fx-breath .key .underglow,
 #keyboard.fx-breath .key .legend{
-  animation: fx-breath-legend var(--fx-speed, 3s) ease-in-out infinite;
+  animation-duration: calc(var(--fx-speed, 3s) * 4.8);
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
 }
-@keyframes fx-breath-pulse{
-  0%, 100%{ opacity: calc(var(--key-glow, 0) * .1); }
-  50%     { opacity: calc(var(--key-glow, 0) * .8); }
+#keyboard.fx-breath .key .halo   { animation-name: fx-breathe-halo; }
+#keyboard.fx-breath .key .glow     { animation-name: fx-breathe-glow; }
+#keyboard.fx-breath .key .underglow{ animation-name: fx-breathe-under; }
+#keyboard.fx-breath .key .legend   { animation-name: fx-breathe-legend; }
+
+/* Amplitude comes from --key-glow so the brightness slider still applies; the
+   var resolves once per key, not per frame. */
+@keyframes fx-breathe-glow  { 0%, 100%{ opacity: 0; } 50%{ opacity: calc(var(--key-glow, 0) * .8); } }
+@keyframes fx-breathe-under { 0%, 100%{ opacity: 0; } 50%{ opacity: calc(var(--key-glow, 0) * .9); } }
+@keyframes fx-breathe-legend{ 0%, 100%{ color: var(--legend-unlit); } 50%{ color: var(--legend-lit); } }
+
+/* The halo layer's shadow is painted once; only its opacity moves. */
+@keyframes fx-breathe-halo  { 0%, 100%{ opacity: 0; } 50%{ opacity: 1; } }
+
+/* Sweep direction, from the Direction toggle. Directional effects multiply
+   their phase by this; radial ones ignore it. */
+#keyboard{ --fx-dir:1; }
+#keyboard.fx-rev{ --fx-dir:-1; }
+
+/* Wave: a pulse sweeping across the board. Phase comes from --fx-x, the key's
+   cumulative width units from the left, emitted per key from Home.razor. The
+   nth-child rules this replaces assigned phase by child index, which also counts
+   .kgap divs, nav spacers and key-slot wrappers — so it had no relation to a
+   key's column, and never matched a tall key at all. Negative delays start every
+   key mid-cycle, so the sweep is already moving on the first frame rather than
+   waiting out its offset. */
+#keyboard.fx-wave .key .glow{
+  animation: fx-wave-pulse var(--fx-speed, 3s) ease-in-out infinite;
+  animation-delay: calc(var(--fx-x, 0) * -0.06s * var(--fx-dir, 1));
 }
-@keyframes fx-breath-legend{
-  0%, 100%{ opacity: .15; }
-  50%     { opacity: 1; }
+#keyboard.fx-wave .key .underglow{
+  animation: fx-wave-under var(--fx-speed, 3s) ease-in-out infinite;
+  animation-delay: calc(var(--fx-x, 0) * -0.06s * var(--fx-dir, 1));
+}
+#keyboard.fx-wave .key .halo{
+  animation: fx-wave-halo var(--fx-speed, 3s) ease-in-out infinite;
+  animation-delay: calc(var(--fx-x, 0) * -0.06s * var(--fx-dir, 1));
+}
+#keyboard.fx-wave .key .legend{
+  animation: fx-wave-legend var(--fx-speed, 3s) ease-in-out infinite;
+  animation-delay: calc(var(--fx-x, 0) * -0.06s * var(--fx-dir, 1));
 }
 
-/* Wave/ripple: pulse staggered across each row so it sweeps. */
-#keyboard.fx-wave .key .glow,
-#keyboard.fx-ripple .key .glow{
-  animation: fx-wave-pulse var(--fx-speed, 3s) ease-in-out infinite;
+/* Ripples: the board sits dark and each keypress sends a ring of light outward from
+   the key that was pressed. It is NOT a looping animation, and it is not centred on
+   the board — which is what this rule used to do.
+
+   The rings themselves are Web Animations created in index.html, not CSS. A CSS
+   animation is one restartable thing per element, so a second press would restart
+   the first ring instead of adding to it; stacking needs independent animation
+   objects. Their opacity composes with composite:'add', which is exactly why the
+   resting state below is 0 — add means base + ring, so a base above 0 would leave
+   the board lit and every overlapping ring clamping toward white.
+
+   index.html drives it off the pressed key's own --fx-x/--fx-y, so the key you hit
+   is always distance 0 and flashes first. Travel is one board-width per --fx-speed;
+   each key then rises fast and decays slowly, so a ring leaves a trail rather than
+   blinking out the instant it passes. Radial, so the direction toggle has nothing to
+   reverse. */
+#keyboard.fx-ripple .key .halo,
+#keyboard.fx-ripple .key .glow,
+#keyboard.fx-ripple .key .underglow,
+#keyboard.fx-explode .key .halo,
+#keyboard.fx-explode .key .glow,
+#keyboard.fx-explode .key .underglow,
+#keyboard.fx-launch .key .halo,
+#keyboard.fx-launch .key .glow,
+#keyboard.fx-launch .key .underglow{ opacity:0; }
+#keyboard.fx-ripple .key .legend,
+#keyboard.fx-explode .key .legend,
+#keyboard.fx-launch .key .legend{ color:var(--legend-unlit); }
+
+/* Explode and Launch: light runs out of the pressed key to the left and right. Explode
+   keeps it to the row that was pressed; Launch does the same on every row at once, so the
+   wavefront is a line down the board's height. Explode drags Ripples' fading trail;
+   Launch's front is a hard line that leaves nothing lit behind it. Same dark resting board
+   and the same added flashes as Ripples, for the same reason: stacking needs independent
+   animation objects, and add means base + flash, so a base above 0 would leave the board
+   lit. Both run out each way from the pressed key, so the direction toggle has nothing to
+   reverse. See index.html for why they measure real pixel x. */
+
+/* SingleOn / SingleOff: one key answers a press and nothing else moves. Confirmed on
+   the board — SingleOn is a dark board where the pressed key lights and fades back
+   out; SingleOff is its inverse, a lit board where the pressed key dips to dark and
+   fades back up. Both are press-triggered, so index.html drives them exactly as it
+   drives Ripples.
+
+   Only SingleOn needs a resting override. SingleOff's rest state IS the plain static
+   light, and its animation replaces that light for the pressed key — a dip to dark
+   cannot be expressed as an added opacity. */
+#keyboard.fx-single-on .key .halo,
+#keyboard.fx-single-on .key .glow,
+#keyboard.fx-single-on .key .underglow{ opacity:0; }
+#keyboard.fx-single-on .key .legend{ color:var(--legend-unlit); }
+
+/* Glittering and Falling: both run on a dark board in the chosen colour, so both rest
+   with every light layer off — the difference from SingleOn is who starts the flash.
+   index.html's timers pick the keys; no press is involved. */
+#keyboard.fx-glitter .key .halo,
+#keyboard.fx-glitter .key .glow,
+#keyboard.fx-glitter .key .underglow,
+#keyboard.fx-falling .key .halo,
+#keyboard.fx-falling .key .glow,
+#keyboard.fx-falling .key .underglow{ opacity:0; }
+#keyboard.fx-glitter .key .legend,
+#keyboard.fx-falling .key .legend{ color:var(--legend-unlit); }
+
+/* Colourful: every key cross-fades between random colours on its own schedule, and the
+   colour chosen in the UI is ignored — the board is confetti. Nothing fades to dark the
+   way Glittering and Falling do; a key fades out of one hue into the next, so the board
+   stays fully lit.
+
+   index.html supplies the colours as keyframes on each layer, so nothing here names a
+   colour outright. Three rules exist because of that:
+
+   .glow and .underglow paint from currentColor rather than --key-color. Two reasons. An
+   animating gradient interpolates its colour stops discretely, so the key jumped instead
+   of fading; and the cross-fade works by animating opacity, which means the colour itself
+   never animates smoothly and can arrive by a single step. currentColor is how that step
+   reaches a gradient. The legend's glow gets the same treatment and follows its own
+   animated colour for free, rather than needing a fifth animation. */
+#keyboard.fx-colourful .key .glow{
+  background: radial-gradient(130% 100% at 50% 118%, currentColor 0%, transparent 62%);
 }
-#keyboard.fx-wave .key .legend,
-#keyboard.fx-ripple .key .legend{
-  animation: fx-wave-legend var(--fx-speed, 3s) ease-in-out infinite;
+#keyboard.fx-colourful .key .underglow{ background: currentColor; }
+/* The second tank is a copy of .glow and .underglow, so it inherits their geometry and
+   this effect's colour rules; all that distinguishes it is which colour it holds and how
+   opaque it is. Hidden for every other effect — nothing else animates it, and a stray
+   copy of the backlight would double the glow. */
+.key .tankb{ display:none; }
+#keyboard.fx-colourful .key .tankb{ display:block; }
+#keyboard.fx-colourful .key .legend{
+  text-shadow: var(--legend-shadow),
+      0 0 calc(7px * var(--key-glow, 0)) currentColor;
+  /* .legend carries a .08s colour transition so the backlight fades rather than snaps.
+     Here the colour never stops moving, so the transition spends its life chasing it and
+     the legend trails the key by ~80ms — measurably a different hue. There is nothing to
+     smooth: the cross-fade already is the fade. */
+  transition: none;
 }
-#keyboard.fx-wave .krow .key:nth-child(4n+2) .glow, #keyboard.fx-wave .krow .key:nth-child(4n+2) .legend,
-#keyboard.fx-ripple .krow .key:nth-child(4n+2) .glow, #keyboard.fx-ripple .krow .key:nth-child(4n+2) .legend{ animation-delay: calc(var(--fx-speed, 3s) * .12); }
-#keyboard.fx-wave .krow .key:nth-child(4n+3) .glow, #keyboard.fx-wave .krow .key:nth-child(4n+3) .legend,
-#keyboard.fx-ripple .krow .key:nth-child(4n+3) .glow, #keyboard.fx-ripple .krow .key:nth-child(4n+3) .legend{ animation-delay: calc(var(--fx-speed, 3s) * .24); }
-#keyboard.fx-wave .krow .key:nth-child(4n+4) .glow, #keyboard.fx-wave .krow .key:nth-child(4n+4) .legend,
-#keyboard.fx-ripple .krow .key:nth-child(4n+4) .glow, #keyboard.fx-ripple .krow .key:nth-child(4n+4) .legend{ animation-delay: calc(var(--fx-speed, 3s) * .36); }
-/* Ripple reads right-to-left, matching the direction toggle's twin effect. */
-#keyboard.fx-ripple .krow .key:nth-child(4n+1) .glow, #keyboard.fx-ripple .krow .key:nth-child(4n+1) .legend{ animation-delay: calc(var(--fx-speed, 3s) * .36); }
-#keyboard.fx-ripple .krow .key:nth-child(4n+2) .glow, #keyboard.fx-ripple .krow .key:nth-child(4n+2) .legend{ animation-delay: calc(var(--fx-speed, 3s) * .24); }
-#keyboard.fx-ripple .krow .key:nth-child(4n+3) .glow, #keyboard.fx-ripple .krow .key:nth-child(4n+3) .legend{ animation-delay: calc(var(--fx-speed, 3s) * .12); }
-#keyboard.fx-ripple .krow .key:nth-child(4n+4) .glow, #keyboard.fx-ripple .krow .key:nth-child(4n+4) .legend{ animation-delay: 0s; }
+
+/* Outward, Scrolling, Rolling, Rotating, Flowing, Pulsating and Tilt: travelling brightness.
+   Outward sends a band radially out from the middle of the board, Scrolling drops it from
+   the top edge to the bottom, Rolling takes it from the left edge to the right, Rotating
+   spins it around the middle, Flowing walks it along one row at a time, Pulsating draws
+   a sine across the board and scrolls it sideways, Tilt walks a set of diagonal lines
+   up and to the right, and Shuttle sends a line along every row at once with alternate rows
+   going opposite ways. index.html measures where each key sits and starts its pulse that
+   much later, so the band moves; Direction negates the offsets and it travels the other way.
+
+   These rest values are what the board shows in the half second before those animations
+   are built, so they have to match the bottom of the pulse — which is dark. A key the
+   band has left is an unlit key, not the chosen colour turned down: the board goes back
+   to plain caps between bands, exactly as Breath's does at the bottom of a breath. The
+   legend fades to the theme's unlit ink rather than to transparent, so the board keeps
+   its labels while looking switched off. */
+#keyboard.fx-outward .key .glow, #keyboard.fx-outward .key .underglow, #keyboard.fx-outward .key .halo,
+#keyboard.fx-scrolling .key .glow, #keyboard.fx-scrolling .key .underglow, #keyboard.fx-scrolling .key .halo,
+#keyboard.fx-rolling .key .glow, #keyboard.fx-rolling .key .underglow, #keyboard.fx-rolling .key .halo,
+#keyboard.fx-rotating .key .glow, #keyboard.fx-rotating .key .underglow, #keyboard.fx-rotating .key .halo,
+#keyboard.fx-flowing .key .glow, #keyboard.fx-flowing .key .underglow, #keyboard.fx-flowing .key .halo,
+#keyboard.fx-pulsating .key .glow, #keyboard.fx-pulsating .key .underglow, #keyboard.fx-pulsating .key .halo,
+#keyboard.fx-tilt .key .glow, #keyboard.fx-tilt .key .underglow, #keyboard.fx-tilt .key .halo,
+#keyboard.fx-shuttle .key .glow, #keyboard.fx-shuttle .key .underglow, #keyboard.fx-shuttle .key .halo{
+  opacity: 0;
+}
+#keyboard.fx-outward .key .legend,
+#keyboard.fx-scrolling .key .legend,
+#keyboard.fx-rolling .key .legend,
+#keyboard.fx-rotating .key .legend,
+#keyboard.fx-flowing .key .legend,
+#keyboard.fx-pulsating .key .legend,
+#keyboard.fx-tilt .key .legend,
+#keyboard.fx-shuttle .key .legend{ color: var(--legend-unlit); }
+
+/* Every layer goes all the way to nothing between sweeps, and the legend fades to the
+   theme's unlit ink rather than to transparent — the same bottom Breath has, so a key the
+   sweep has left looks switched off instead of like the chosen colour turned down. */
 @keyframes fx-wave-pulse{
-  0%, 100%{ opacity: calc(var(--key-glow, 0) * .2); }
+  0%, 100%{ opacity: 0; }
   45%     { opacity: calc(var(--key-glow, 0) * .8); }
 }
-@keyframes fx-wave-legend{
-  0%, 100%{ opacity: .3; }
+@keyframes fx-wave-under{
+  0%, 100%{ opacity: 0; }
+  45%     { opacity: calc(var(--key-glow, 0) * .9); }
+}
+/* The halo layer's shadow is painted once; only its opacity moves. */
+@keyframes fx-wave-halo{
+  0%, 100%{ opacity: 0; }
   45%     { opacity: 1; }
+}
+@keyframes fx-wave-legend{
+  0%, 100%{ color: var(--legend-unlit); }
+  45%     { color: var(--legend-lit); }
 }
 
 .key.accent-nav{ background:var(--navkey-grad); }
@@ -504,7 +749,11 @@ a.icon-btn:hover{ transform:none; color:var(--steel); border-color:var(--steel-d
   top:0; left:0; right:0;
   height:calc(var(--unit) * 2 + var(--gap));
   align-items:flex-end;
-  z-index:2;
+  /* Must stay z-index:auto. A z-index here makes the tall key a stacking
+     context, and inside one every child paints above the element's own
+     background — so the halo and the light pool came out OVER the cap, and the
+     pool bled onto the keys below. Absolute positioning alone already lifts it
+     above the row's normal-flow content, and nothing in its column overlaps it. */
 }
 
 /* ---------- SIDEBAR ---------- */
@@ -549,6 +798,10 @@ aside{
 }
 .section.closed .section-body{ grid-template-rows:0fr; }
 .section-inner{ overflow:hidden; min-height:0; }
+/* The effect dropdown is absolutely positioned, so the clip above would cut it
+   off — visible now that LED Off shrinks this section to a single field. While
+   the menu is open the section is expanded, so nothing needs clipping. */
+.section:not(.closed).menu-open .section-inner{ overflow:visible; }
 
 .connect-btn{
   width:100%; padding:14px 16px; border-radius:10px;
@@ -872,7 +1125,7 @@ hr.div{
 .key.remappable{ cursor:pointer; }
 .key.remappable:hover{ box-shadow: 0 0 0 2px var(--steel-dim), inset 0 1px 0 rgba(255,255,255,.08), inset 0 -2px 3px rgba(0,0,0,.35), 0 3px 0 var(--key-edge), 0 5px 8px rgba(0,0,0,.45); }
 .key.remapped::after{
-  content:""; position:absolute; top:3px; right:3px;
+  content:""; position:absolute; top:3px; left:3px;
   width:5px; height:5px; border-radius:50%;
   background:var(--steel); box-shadow:0 0 4px var(--steel); z-index:4;
 }

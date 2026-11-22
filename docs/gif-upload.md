@@ -20,13 +20,18 @@ header or separator. Frames are concatenated back-to-back.
 
 ## Image preparation (host side)
 
-For each GIF frame:
+For each frame:
 
 1. Resize to fit the screen preserving aspect (Lanczos3), centered.
 2. Pad the surrounding area (and the rounded corners) with black.
-3. Convert RGBA → RGB565 little-endian.
+3. Composite onto black (RGB565 has no alpha) and convert RGBA → RGB565
+   little-endian.
 
 Frame count is capped at the screen's `MaxGifFrames`.
+
+The source can be any format ImageSharp decodes — GIF, PNG, JPEG, BMP, TIFF,
+WebP. A still image is simply a one-frame payload with a nominal delay, which
+the keyboard holds.
 
 ## Payload layout
 

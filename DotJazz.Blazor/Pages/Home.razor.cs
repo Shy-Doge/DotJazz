@@ -262,26 +262,75 @@ public partial class Home
         }
     }
 
-    // Friendly labels for the effect picker. Entries the connected keyboard's
-    // protocol can't encode (RgbConfig.GetEffectCode → null) are hidden —
-    // e.g. Standard keyboards have no Wave/Reaction code, and sending them
-    // used to write effect byte 0, which the keyboard silently ignores.
+    // Every effect either protocol family can encode. Entries the connected
+    // keyboard's protocol can't write (RgbConfig.GetEffectCode → null) are
+    // hidden — e.g. Standard keyboards have no Wave/Reaction code, and sending
+    // them used to write effect byte 0, which the keyboard silently ignores.
+    //
+    // Protocol is the only filter we can honour. Firmware is the remaining
+    // unknown: a board may lack an effect its protocol encodes (the AK980 has
+    // no Tilt/Shuttle), and nothing on the wire reports it, so the panel states
+    // that instead of pretending the list is per-model.
+    //
+    // Labels are the vendor's own, taken from the official effect list — which
+    // runs in wire-code order, so the Standard block below is that list verbatim.
     private static readonly (string Label, Effect Effect)[] EffectChoices =
     [
+        // Standard family: AK980, AK980 Wireless, AK35i, F75 Max
         ("Static", Effect.Static),
-        ("Ripple", Effect.Ripples),
-        ("Rainbow", Effect.Spectrum),
-        ("Wave", Effect.Wave),
-        ("Breathing", Effect.Breath),
+        ("SingleOn", Effect.SingleOn),
+        ("SingleOff", Effect.SingleOff),
+        ("Glittering", Effect.Glittering),
+        ("Falling", Effect.Falling),
+        ("Colourful", Effect.Colourful),
+        ("Breath", Effect.Breath),
+        ("Spectrum", Effect.Spectrum),
+        ("Outward", Effect.Outward),
+        ("Scrolling", Effect.Scrolling),
+        ("Rolling", Effect.Rolling),
+        ("Rotating", Effect.Rotating),
+        ("Explode", Effect.Explode),
+        ("Launch", Effect.Launch),
+        ("Ripples", Effect.Ripples),
+        ("Flowing", Effect.Flowing),
+        ("Pulsating", Effect.Pulsating),
+        ("Tilt", Effect.Tilt),
+        ("Shuttle", Effect.Shuttle),
+        ("LED Off", Effect.LedOff),
+
+        // Direct family: AK820. No vendor list found for this family, so these
+        // keep the names derived from the captures.
+        ("Corrugated", Effect.Corrugated),
+        ("Cloud", Effect.Cloud),
+        ("Serpentine", Effect.Serpentine),
         ("Reactive (per key)", Effect.Reaction),
+        ("Traverse", Effect.Traverse),
+        ("Stars", Effect.Stars),
+        ("Flowers", Effect.Flowers),
+        ("Roll", Effect.Roll),
+        ("Wave", Effect.Wave),
+        ("Cartoon", Effect.Cartoon),
+        ("Rain", Effect.Rain),
+        ("Scan", Effect.Scan),
+        ("Surmount", Effect.Surmount),
+        ("Speed", Effect.Speed),
+        ("TEST6", Effect.Test6),
     ];
 
+    // Filtered by protocol, then ordered by the wire code so the dropdown walks
+    // the connected keyboard's own effect table — which is the sequence its
+    // vendor software and manual use. OrderBy is stable, so Static and Breath
+    // (both code 5 on Direct) keep the order they are declared in above.
     private IEnumerable<(string Label, Effect Effect)> AvailableEffects
     {
         get
         {
             if (Session.Keyboard is not { } kb) return EffectChoices;
-            return EffectChoices.Where(c => RgbConfig.GetEffectCode(c.Effect, kb.CommunicationFormat) is not null);
+            return EffectChoices
+                .Select(c => (c.Label, c.Effect, Code: RgbConfig.GetEffectCode(c.Effect, kb.CommunicationFormat)))
+                .Where(c => c.Code is not null)
+                .OrderBy(c => c.Code)
+                .Select(c => (c.Label, c.Effect));
         }
     }
 
@@ -313,14 +362,24 @@ public partial class Home
         // rainbow bit (Color.Rainbow → buf[13]); Standard keyboards have no
         // such bit and render the spectrum through the color bytes — sending
         // the picked hex there tints the whole effect, so send white.
+        //
+        // Colourful is the same case: the firmware picks a hue per key, so a picked
+        // hex would only tint the confetti. It is Standard-only (no Direct code), so
+        // it needs no rainbow-bit arm and goes out white for the same reason.
         Session.Rgb.Color = _effect switch
         {
             Effect.Spectrum when Session.Keyboard?.CommunicationFormat == CommunicationFormat.Direct
                 => Color.Rainbow,
-            Effect.Spectrum => Color.White,
+            Effect.Spectrum or Effect.Colourful => Color.White,
             _ => Color.Parse(_hexColor),
         };
     }
+
+    // Effects the picked colour does not apply to. Spectrum is a rainbow, Colourful
+    // chooses a random hue per key (see the fx-colourful rules in app.css), and LED Off
+    // has no light at all. They hide the colour field, keep the brand accent, and are not
+    // fed --key-color in the preview. One property so the three cannot drift apart.
+    private bool HasPickedColor => _effect is not (Effect.Spectrum or Effect.Colourful or Effect.LedOff);
 
     // ---- On-keyboard preview ----
     // The .glow/.underglow layers read --key-color/--key-glow; feeding them
@@ -330,22 +389,50 @@ public partial class Home
     private string EffectPreviewClass => Session.IsConnected
         ? _effect switch
         {
-            Effect.Spectrum => "fx-spectrum",
-            Effect.Breath   => "fx-breath",
-            Effect.Wave     => "fx-wave",
-            Effect.Ripples  => "fx-ripple",
+            Effect.Spectrum  => "fx-spectrum",
+            Effect.Breath    => "fx-breath",
+            Effect.Wave      => "fx-wave",
+            Effect.Ripples   => "fx-ripple",
+            Effect.SingleOn  => "fx-single-on",
+            Effect.SingleOff => "fx-single-off",
+            Effect.Glittering => "fx-glitter",
+            Effect.Falling    => "fx-falling",
+            Effect.Colourful  => "fx-colourful",
+            Effect.Outward    => "fx-outward",
+            Effect.Scrolling  => "fx-scrolling",
+            Effect.Rolling    => "fx-rolling",
+            Effect.Rotating   => "fx-rotating",
+            Effect.Explode    => "fx-explode",
+            Effect.Launch     => "fx-launch",
+            Effect.Flowing    => "fx-flowing",
+            Effect.Pulsating  => "fx-pulsating",
+            Effect.Tilt       => "fx-tilt",
+            Effect.Shuttle    => "fx-shuttle",
             _               => "fx-static",
         }
         : "";
+
+    // The sweep direction the keyboard was told to use. Directional effects run
+    // their phase gradient backwards under it; radial ones ignore it.
+    private string DirectionClass =>
+        Session.IsConnected && Session.Rgb.Direction == Direction.RightToLeft ? "fx-rev" : "";
 
     private string EffectPreviewStyle
     {
         get
         {
             if (!Session.IsConnected) return "";
-            var secs = 0.8 + (int)Session.Rgb.Speed * 0.9;           // 0.8s … 5.3s
-            var color = _effect == Effect.Spectrum ? "" : $"--key-color:{_hexColor}; --key-glow-color:{KeyGlowRgba}; ";
-            return $"{color}--key-glow:{Glow:F2}; --fx-speed:{secs:F1}s";
+            // LED Off: no colour and no halo. Leaving --key-color unset makes the
+            // legends fall back to plain ink, which is what the board shows.
+            if (_effect == Effect.LedOff) return "--key-glow:0";
+            var step = (int)Session.Rgb.Speed;
+            var secs = 0.8 + step * 0.9;                              // 0.8s … 5.3s
+            var color = HasPickedColor ? $"--key-color:{_hexColor}; --key-glow-color:{KeyGlowRgba}; " : "";
+            // --fx-step carries the raw slider index alongside the derived base. The
+            // base suits looping effects, but a press-triggered one like Ripples has a
+            // much narrower natural range (its ring crawled at 5.3s), so it maps the
+            // index itself rather than reverse-engineering this formula.
+            return $"{color}--key-glow:{Glow:F2}; --fx-speed:{secs:F1}s; --fx-step:{step}";
         }
     }
 
@@ -362,11 +449,61 @@ public partial class Home
         return 1;
     }
 
-    private static double SpectrumHueDeg(List<KeyDef> row, int col, int rowIdx)
+    // Widest row, in key units — used to place the board's centre.
+    private static readonly double BoardWidthUnits =
+        KeyboardLayout.Rows.Select(r => r.Sum(WidthUnits)).DefaultIfEmpty(1).Max();
+
+    // Stable per-key 0…1. Rain and glitter need randomness that survives a
+    // re-render, otherwise every colour change re-shuffles the board.
+    private static double KeyJitter(int row, int col)
+    {
+        int h = (row * 73856093) ^ (col * 19349663);
+        h = (h ^ (h >> 13)) * 1274126177;
+        return ((h ^ (h >> 16)) & 0xFFFF) / (double)0xFFFF;
+    }
+
+    // Per-key animation inputs, emitted once as custom properties so CSS can
+    // place an effect anywhere on the board.
+    //
+    // Position cannot be derived in CSS: .krow's children mix .kgap divs, hidden
+    // nav spacers, .key-slot wrappers and bare .key divs, so an element's child
+    // index has no relation to its column — and a tall key inside .key-slot is
+    // only ever that slot's first child, so it never matched at all.
+    //
+    //   --fx-hue  phase for a rainbow spread, from x plus a small per-row shift.
+    //             Spectrum deliberately ignores it — there the whole board is one
+    //             colour at a time. Kept for the spread-colour effects (Colourful)
+    //             still to come.
+    //   --fx-x    cumulative width units from the left edge. Ripples uses this and
+    //             --fx-y directly as its ring's coordinate space: JS copies the
+    //             pressed key's own pair onto #keyboard, so the distance is
+    //             consistent no matter what the units mean.
+    //   --fx-y    row index. One row is unit+gap of travel and one --fx-x step is
+    //             too (widths plus their gaps), so the two axes are the same scale
+    //             and the ring comes out round.
+    //   --fx-d    distance from the board centre, in units. Nothing reads it, and a
+    //             radial effect is exactly where this space breaks: gaps are not
+    //             counted, so a 4-key numpad row accumulates four widths while the
+    //             20-key row above it accumulates twenty, and the same --fx-d lands at
+    //             very different physical distances. Outward measures real geometry.
+    //   --fx-r    stable 0…1 jitter
+    //
+    // All unitless except the hue; CSS multiplies them into delays. Note these are
+    // width units with no gaps counted, so they are a consistent space for measuring
+    // *between* keys, but not a physical x: rows with different key counts put the
+    // same --fx-x at different places on the deck. Falling needs the real thing and
+    // measures it with getBoundingClientRect.
+    private static string KeyFxStyle(List<KeyDef> row, int col, int rowIdx)
     {
         double x = 0;
         for (int j = 0; j < col; j++) x += WidthUnits(row[j]);
-        return -(x * 24 + rowIdx * 12);   // ~20 units wide → ~1.3 spectra across the board
+
+        double dx = x + WidthUnits(row[col]) / 2 - BoardWidthUnits / 2;
+        double dy = rowIdx - (KeyboardLayout.Rows.Count - 1) / 2.0;
+        double hue = -(x * 24 + rowIdx * 12);   // ~20 units wide → ~1.3 spectra across the board
+
+        return FormattableString.Invariant(
+            $"--fx-hue:{hue:F0}deg;--fx-x:{x:F2};--fx-y:{rowIdx};--fx-d:{Math.Sqrt(dx * dx + dy * dy):F2};--fx-r:{KeyJitter(rowIdx, col):F3}");
     }
 
     // Color input fires oninput dozens of times per drag. A full Blazor
@@ -511,9 +648,11 @@ public partial class Home
 
     // ---- Theme accent ----
     // Brand red while disconnected; the selected effect color once connected.
+    // Effects with no single colour (Spectrum, Colourful) or no light at all (LED Off)
+    // stay brand red — see HasPickedColor.
     private const string BrandRed = "#e10600";
     private string ThemeAccent =>
-        Session.IsConnected && _effect != Effect.Spectrum ? _hexColor : BrandRed;
+        Session.IsConnected && HasPickedColor ? _hexColor : BrandRed;
     private string ThemeAccentDim => ScaleHex(ThemeAccent, 0.45);
 
     private static string ScaleHex(string hex, double f)
@@ -562,14 +701,28 @@ public partial class Home
         catch (Exception ex)
         {
             _gifReadError = $"Could not read {e.File.Name}: {ex.Message}";
-            Console.Error.WriteLine($"GIF read failed: {ex}");
+            Console.Error.WriteLine($"Image read failed: {ex}");
         }
 
         _gifData = data;
         _gifFileName = data is null ? null : e.File.Name;   // keep dropzone for retry on failure
         _gifSizeBytes = e.File.Size;
-        _gifPreviewDataUri = data is null ? null : $"data:image/gif;base64,{Convert.ToBase64String(data)}";
+        _gifPreviewDataUri = data is null ? null : $"data:{ImageMime(data)};base64,{Convert.ToBase64String(data)}";
     }
+
+    // The preview is a data: URI, so it needs the real type — hardcoding
+    // image/gif (as this used to) leaves PNG/JPEG/WebP picks blank. Sniffed from
+    // the magic bytes rather than e.File.ContentType, which browsers report as
+    // empty for extensions they don't recognise.
+    private static string ImageMime(byte[] data) => data switch
+    {
+        [0x89, 0x50, 0x4E, 0x47, ..] => "image/png",
+        [0xFF, 0xD8, 0xFF, ..] => "image/jpeg",
+        [0x47, 0x49, 0x46, ..] => "image/gif",
+        [0x42, 0x4D, ..] => "image/bmp",
+        [0x52, 0x49, 0x46, 0x46, .., 0x57, 0x45, 0x42, 0x50] => "image/webp",
+        _ => "image/png",
+    };
 
     private async Task ConfirmGifUpload()
     {

@@ -30,17 +30,21 @@ effect.)
 
 | Effect | Code | Effect | Code |
 |---|---|---|---|
-| Static | 1 | Rotating | 12 |
-| Glittering | 4 | Explode | 13 |
-| Falling | 5 | Launch | 14 |
-| Colourful | 6 | Ripples | 15 |
-| Breath | 7 | Flowing | 16 |
-| Spectrum (rainbow) | 8 | Pulsating | 17 |
-| Outward | 9 | Tilt | 18 |
-| Scrolling | 10 | Shuttle | 19 |
-| Rolling | 11 | | |
+| Static | 1 | Rolling | 11 |
+| SingleOn | 2 | Rotating | 12 |
+| SingleOff | 3 | Explode | 13 |
+| Glittering | 4 | Launch | 14 |
+| Falling | 5 | Ripples | 15 |
+| Colourful | 6 | Flowing | 16 |
+| Breath | 7 | Pulsating | 17 |
+| Spectrum | 8 | Tilt | 18 |
+| Outward | 9 | Shuttle | 19 |
+| Scrolling | 10 | LED Off | 20 |
 
-Codes 2 and 3 are unused/unconfirmed.
+This table is the vendor's own effect list, which is ordered by wire code — so the
+two columns are simply codes 1–10 and 11–20. `SingleOn` keeps the board dark and
+lights one key on press, fading out; `SingleOff` is its inverse. `LED Off` is a
+mode, not brightness 0.
 
 ## Direct family (AK820)
 
@@ -63,7 +67,8 @@ speed is **not** inverted. Rainbow **is** supported (`buf[13] = 0x01`).
 | Stars | 10 | | |
 | Flowers | 11 | | |
 
-(Static and Breath both map to 5 on Direct — a quirk of the vendor mapping.)
+(Static and Breath both map to 5 on Direct — a quirk of the vendor mapping.
+Code 6 is unused/unconfirmed: no vendor effect list has been found for this family.)
 
 ## Speed inversion (the classic trap)
 

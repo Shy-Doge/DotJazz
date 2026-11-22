@@ -53,7 +53,7 @@ if (args.Length == 2 && args[0] == "gif")
     Console.WriteLine($"Found: {keyboard.Manufacturer} {keyboard.Name} ({keyboard.Screen.Width}x{keyboard.Screen.Height}) MaxFrames:{keyboard.Screen.MaxGifFrames}!");
     Console.WriteLine("Converting GIF...");
 
-    var frames = FrameConversion.ConvertGif(gifPath, keyboard.Screen);
+    var frames = FrameConversion.ConvertToFrames(gifPath, keyboard.Screen);
     Console.WriteLine($"Converted {frames.Count} frames, sending to keyboard...");
     Console.WriteLine("Uploading GIF, Ctrl+C to stop...");
 

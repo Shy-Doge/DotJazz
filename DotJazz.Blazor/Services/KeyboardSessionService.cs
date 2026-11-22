@@ -275,7 +275,7 @@ public sealed class KeyboardSessionService : IAsyncDisposable
                 GifUploadProgress = p * 0.3;
                 NotifyChanged();
             });
-            var frames = await Task.Run(() => FrameConversion.ConvertGif(buffer, screen, convProgress), ct);
+            var frames = await Task.Run(() => FrameConversion.ConvertToFrames(buffer, screen, convProgress), ct);
 
             GifUploadPhase = "Transferring…";
             GifUploadProgress = 0.3;
