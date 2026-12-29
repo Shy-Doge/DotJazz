@@ -136,14 +136,18 @@ Known frame set (`CategoryCommand`):
        12=colorful, 13=brightness, 14=speed (0=slowest), 15=direction
 07 10  system:    9=fn switch, 10=sleep time, 12=key response time
 0C 10  time sync: 7=year-2000, 8=month, 9=day, 10=h, 11=m, 12=s, 14=weekday
-03 04  per-key remap: 3=light_index, 4=02 (key type), 5=modifier bits,
-       6=target HID code — restore default = assign the key its own code
-       (modifier targets: bit in byte 5, byte 6 = 0; the Fn tab uses 0d 04)
+03 04  per-key assignment: 3=light_index, 4=record type — 02 key
+       (5=modifier bits, 6=target HID code; restore default = assign the
+       key its own code; modifier targets: bit in byte 5, byte 6 = 0) or
+       06 macro (5=slot, 6=mode, 7=count — see macros.md);
+       the Fn tab uses 0d 04
+09 1C  macro table upload: 28-byte chunks of the flash image
+       (3=index, 2=1C or final-chunk byte count) — see macros.md
 0F     global save/commit (vendor sends it only from its apply-all
        dispatch — per-action sends reset the board)
 20 01  battery (see above)
 ```
 
-Chunked senders observed for other pages: `10 1C ×21` per-key color table,
-`09 1C` macro table, `14 1C` GIF pages — all with `10/12/14 10`
-terminators and `Sleep(2)` between chunks.
+Chunked senders also observed for other pages: `10 1C ×21` per-key color
+table, `14 1C` GIF pages — with `10/12/14 10` terminators and `Sleep(2)`
+between chunks.

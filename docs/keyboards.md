@@ -27,7 +27,8 @@ dongle's 33-byte vendor pipe instead of the wired `04`-protocol session
 category protocol" section of
 [system-commands.md](system-commands.md). GIF upload is not possible over
 the radio (33-byte frames — the vendor app can't do it either); everything
-else works, including the battery readout.
+else works, including the battery readout and the macro table (identical
+flash image, `09 1C` chunked — see [macros.md](macros.md)).
 
 ## Model matrix
 
@@ -41,13 +42,13 @@ else works, including the battery readout.
 
 ### Feature support
 
-| Model | RGB | Time sync | GIF | Response level | Sleep | Remap | Battery |
-|---|---|---|---|---|---|---|---|
-| AK980 Pro (USB) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
-| AK980 Pro (dongle) | ✅ | ✅ | ❌* | ✅ | ✅ | ✅ | ✅ |
-| AK820 | ✅ | ✅ | ✅ | — | — | — | — |
-| AK35I | ✅ | ✅ | — | — | — | — | — |
-| F75 Max | ✅ | ✅ | — | — | — | — | — |
+| Model | RGB | Time sync | GIF | Response level | Sleep | Remap | Macros | Battery |
+|---|---|---|---|---|---|---|---|---|
+| AK980 Pro (USB) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| AK980 Pro (dongle) | ✅ | ✅ | ❌* | ✅ | ✅ | ✅ | ✅ | ✅ |
+| AK820 | ✅ | ✅ | ✅ | — | — | — | — | — |
+| AK35I | ✅ | ✅ | — | — | — | — | — | — |
+| F75 Max | ✅ | ✅ | — | — | — | — | — | — |
 
 \* GIF upload needs the wired connection: the radio's 33-byte category
 frames can't carry LCD images at usable rates (the vendor app doesn't

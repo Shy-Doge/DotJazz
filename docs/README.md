@@ -18,7 +18,7 @@ flowchart TD
     A -- "USB cable" --> B{"keyboard's CommunicationFormat?"}
     B -- "Standard<br/>(AK980, AK35I, F75 Max)" --> C["standard-protocol.md<br/>framed session: START → CMD → DATA → SAVE"]
     B -- "Direct<br/>(AK820)" --> D["direct-protocol.md<br/>one self-contained write"]
-    C --> F["per-command payloads:<br/>rgb.md · key-remap.md · system-commands.md · gif-upload.md"]
+    C --> F["per-command payloads:<br/>rgb.md · key-remap.md · macros.md · system-commands.md · gif-upload.md"]
     D --> F
 ```
 
@@ -28,6 +28,7 @@ flowchart TD
 | [direct-protocol.md](direct-protocol.md) | The unframed single-write protocol (AK820) |
 | [rgb.md](rgb.md) | RGB effect command: payload layout + effect code tables |
 | [key-remap.md](key-remap.md) | Key remap table upload (cmd `0x11`) and slot math |
+| [macros.md](macros.md) | On-board macro table: image layout, wired `04 19`/`04 15`, radio `09 1C` chunks, `[06 slot mode count]` triggers |
 | [gif-upload.md](gif-upload.md) | Screen GIF upload: RGB565 frames, header, chunking, aux collection |
 | [system-commands.md](system-commands.md) | Response level, sleep timer (`0x17`), time sync (`0x28`), battery, and the 2.4 G radio category protocol |
 | [keyboards.md](keyboards.md) | Model matrix, device matching, adding a new model |

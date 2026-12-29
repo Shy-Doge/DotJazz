@@ -5,6 +5,10 @@ Remaps any key to output a different HID keycode. Wired Standard family
 assignment frames instead — see the "2.4 G category protocol" section of
 [system-commands.md](system-commands.md).
 
+The same table also carries **macro triggers**: a slot can hold
+`[06 slot mode count]` instead of a keycode record — see
+[macros.md](macros.md).
+
 ## Key indices
 
 Every physical key has a **`key_index` from 1 to 123**, defined by the vendor

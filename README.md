@@ -4,12 +4,12 @@
 — the web configurator, no install (Chrome or Edge only; needs WebHID).
 
 Reverse-engineered **Ajazz keyboard protocols in C#** — RGB effects, key remapping,
-response level / sleep timer, time sync, battery readout, and GIF upload to the
-small status screens some models carry — plus **Attack Shark mouse support** (the
-ControlHub protocol behind their vendor hub: DPI, report rate, battery, LED). No
-official SDK, no vendor software: every byte here was derived from USB traffic
-captures, vendor web apps and binaries (incl. Ghidra passes over the AK980
-driver), and cross-checked against real hardware.
+on-board macros, response level / sleep timer, time sync, battery readout, and GIF
+upload to the small status screens some models carry — plus **Attack Shark mouse
+support** (the ControlHub protocol behind their vendor hub: DPI, report rate,
+battery, LED). No official SDK, no vendor software: every byte here was derived
+from USB traffic captures, vendor web apps and binaries (incl. Ghidra passes over
+the AK980 driver), and cross-checked against real hardware.
 
 The repo ships three things:
 
@@ -44,14 +44,14 @@ locally) — hence separate entries below. Both the cable and the dongle are
 confirmed; over radio GIF upload is impossible (33-byte frames), everything
 else works, including battery.
 
-| Model | Connection | VID:PID | Usage page | Protocol | RGB | Remap | Resp. level | GIF screen | Battery | Verified |
-|---|---|---|---|---|---|---|---|---|---|---|
-| AK980 Pro | USB cable | `0C45:8009` | `FF13` (+ aux `FF68`) | Standard | ✅ | ✅ | ✅ | 240×135, 140 frames | — | ✅ |
-| AK980 Pro | 2.4 GHz dongle | `0C45:FEFE` | `FF60` | Radio categories | ✅ | ✅ | ✅ | — (no, over radio) | ✅ | ✅ |
-| AK980 Pro | Bluetooth | — | — | — | — | — | — | — | — | ❌ (not implemented) |
-| AK820 | USB | `320F:505B` | `FF1C` | Direct | ✅ | — | — | 320×240 | — | ❌ |
-| AK35I | USB | `0C45:8009` | `FF13` | Standard | ✅ | — | — | — | — | ❌ |
-| F75 Max | USB | `0C45:800A` | `FF13` | Standard | ✅ | — | — | — | — | ❌ |
+| Model | Connection | VID:PID | Usage page | Protocol | RGB | Remap | Macros | Resp. level | GIF screen | Battery | Verified |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| AK980 Pro | USB cable | `0C45:8009` | `FF13` (+ aux `FF68`) | Standard | ✅ | ✅ | ✅ | ✅ | 240×135, 140 frames | — | ✅ |
+| AK980 Pro | 2.4 GHz dongle | `0C45:FEFE` | `FF60` | Radio categories | ✅ | ✅ | ✅ | ✅ | — (no, over radio) | ✅ | ✅ |
+| AK980 Pro | Bluetooth | — | — | — | — | — | — | — | — | — | ❌ (not implemented) |
+| AK820 | USB | `320F:505B` | `FF1C` | Direct | ✅ | — | — | — | 320×240 | — | ❌ |
+| AK35I | USB | `0C45:8009` | `FF13` | Standard | ✅ | — | — | — | — | — | ❌ |
+| F75 Max | USB | `0C45:800A` | `FF13` | Standard | ✅ | — | — | — | — | — | ❌ |
 
 Adding a model = one small class declaring VID/PID, usage page and a feature
 bitmask — see [docs/keyboards.md](docs/keyboards.md).
@@ -127,6 +127,8 @@ The reverse-engineered wire format lives in [`docs/`](docs/README.md):
 - [Direct protocol](docs/direct-protocol.md) — unframed writes (AK820)
 - [RGB](docs/rgb.md) — effect code tables, payload layout, speed inversion
 - [Key remap](docs/key-remap.md) — the 0x11 table upload and slot math
+- [Macros](docs/macros.md) — the on-board macro table: image layout, wired
+  `04 19`/`04 15` flow, radio `09 1C` chunks, keymap trigger records
 - [GIF upload](docs/gif-upload.md) — RGB565 frames over the aux collection
 - [System commands](docs/system-commands.md) — response level, sleep timer, time sync,
   battery, and the **2.4 G "category" protocol** (the dongle's whole frame set)
