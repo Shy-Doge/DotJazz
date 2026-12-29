@@ -3,10 +3,15 @@
 // JS-side object reference is handed back to .NET (Blazor keeps it alive on
 // the JS side and lets C# call methods on it directly).
 function wrapDevice(device) {
-    // Buffers the most recent input report so ReadAsync (which has no native
-    // WebHID equivalent — reports arrive as events) can await one.
+    // Input reports arrive as events, but ReadAsync (which has no native
+    // WebHID equivalent) subscribes only AFTER the paired write completes —
+    // and devices like the ControlHub mice answer within a few ms, often
+    // before that interop round-trip lands. So reports that arrive with no
+    // listener waiting must be QUEUED (like the kernel's hidraw queue), not
+    // dropped; a single "last report" slot loses them and every transaction
+    // times out even though the device answered perfectly.
     let pendingResolvers = [];
-    let lastReport = null;
+    const reportQueue = [];
 
     device.addEventListener('inputreport', (event) => {
         // Native HID reads include the report ID as byte 0; WebHID hands the
@@ -14,12 +19,20 @@ function wrapDevice(device) {
         // Re-add the ID (when the device uses one) so Core sees the same
         // buffer layout on both backends.
         const payload = new Uint8Array(event.data.buffer);
-        lastReport = event.reportId
+        const report = event.reportId
             ? new Uint8Array([event.reportId, ...payload])
             : payload;
         const resolvers = pendingResolvers;
         pendingResolvers = [];
-        resolvers.forEach(r => r(lastReport));
+        // Trace config-channel traffic (ControlHub etc.) the way feature
+        // reports are traced above; pointer nodes would flood the console.
+        if (window.WebHid?.logReports && event.reportId &&
+            device.collections?.some(c => c.usagePage >= 0xFF00)) {
+            console.log(`[webhid] input(id=${event.reportId}):`,
+                Array.from(report, b => b.toString(16).padStart(2, '0')).join(' '));
+        }
+        if (resolvers.length) resolvers.forEach(r => r(report));
+        else if (reportQueue.length < 64) reportQueue.push(report);
     });
 
     return {
@@ -96,6 +109,16 @@ function wrapDevice(device) {
         // try/catch-swallowed timeouts it already tolerates on native HID).
         receiveReport(timeoutMs) {
             return new Promise((resolve) => {
+                // A report that arrived before anyone asked (device answered
+                // faster than the write→read interop hop) is already queued —
+                // hand it over immediately.
+                if (reportQueue.length) {
+                    // MUST stay a Uint8Array: Blazor's JSON interop marshals
+                    // byte[] from typed arrays only (a plain number array
+                    // throws "unexpected byte array" on deserialize).
+                    resolve(reportQueue.shift());
+                    return;
+                }
                 let settled = false;
                 const timer = setTimeout(() => {
                     if (settled) return;
@@ -107,7 +130,7 @@ function wrapDevice(device) {
                     if (settled) return;
                     settled = true;
                     clearTimeout(timer);
-                    resolve(Array.from(data));
+                    resolve(data);
                 });
             });
         },

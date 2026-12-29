@@ -26,9 +26,10 @@ public sealed class AttackSharkR11Ultra : AjazzMouse
     public override string Name => "R11 Ultra";
 
     public override MouseFeatures Features =>
-        MouseFeatures.Battery   | MouseFeatures.Version  | MouseFeatures.Dpi |
-        MouseFeatures.ReportRate | MouseFeatures.Light   | MouseFeatures.Profiles |
-        MouseFeatures.DongleInfo;
+        MouseFeatures.Battery    | MouseFeatures.Version   | MouseFeatures.Dpi |
+        MouseFeatures.ReportRate | MouseFeatures.Light     | MouseFeatures.Profiles |
+        MouseFeatures.DongleInfo | MouseFeatures.Remap     | MouseFeatures.SensorTuning |
+        MouseFeatures.DongleRgb  | MouseFeatures.LongRange;
 
     public override int MaxDpi => 42000;
     public override int MaxDpiStages => 6;

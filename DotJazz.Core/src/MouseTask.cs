@@ -325,7 +325,7 @@ public sealed class MouseTask : IAsyncDisposable
         };
         watcher.Changed += OnFile;
         watcher.Created += OnFile;   // sed -i style: replace-by-rename
-        watcher.Renamed += (_, _) => OnFile(null, default);
+        watcher.Renamed += (_, _) => OnFile(null!, default!);
     }
 
     private void StartUsbPoller()

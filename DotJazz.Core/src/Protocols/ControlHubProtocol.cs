@@ -100,6 +100,10 @@ public sealed class ControlHubProtocol
             await _stream.WriteReportAsync(ReportId, packet, ct);
             var reply = await ReadReplyAsync(cmd, arg, matchArg, ct);
             if (reply is not null) return reply;
+            // Vendor spaces retries ~200 ms apart — retrying at full speed
+            // (e.g. after a read layer hiccup) hammers the dongle while its
+            // previous reply is still in flight.
+            if (attempt < 4) await Task.Delay(200, ct);
         }
         return null;
     }
@@ -113,7 +117,11 @@ public sealed class ControlHubProtocol
         {
             int n;
             try { n = await _stream.ReadAsync(_readBuf, ct); }
-            catch { return null; }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[ControlHub] ReadAsync threw: {ex.GetType().Name}: {ex.Message}");
+                return null;
+            }
             if (n <= 0) continue;
 
             byte[] payload;
@@ -137,7 +145,8 @@ public sealed class ControlHubProtocol
 
     /// <summary>
     /// Read [start,end) of the config flash in 10-byte chunks into
-    /// <paramref name="image"/> (must be at least end bytes). False on timeout.
+    /// <paramref name="image"/>, indexed from 0 = <paramref name="start"/>
+    /// (must be at least end-start bytes). False on timeout.
     /// </summary>
     public async Task<bool> ReadFlashAsync(ushort start, ushort end, byte[] image, CancellationToken ct = default)
     {
@@ -148,7 +157,7 @@ public sealed class ControlHubProtocol
             if (reply is null) return false;
 
             var got = reply[4] & 0x0F;
-            reply.AsSpan(5, got).CopyTo(image.AsSpan(off, got));
+            reply.AsSpan(5, got).CopyTo(image.AsSpan(off - start, got));
         }
         return true;
     }
@@ -174,6 +183,21 @@ public sealed class ControlHubProtocol
     public Task<byte[]?> WriteFieldAsync(ushort offset, byte value, CancellationToken ct = default)
         => TransactAsync(Cmd.WriteFlashData, offset,
             payload: [(byte)value, RecordChecksum(stackalloc byte[] { value })], ct: ct);
+
+    /// <summary>Read one control report (any command) within the stream's read
+    /// timeout; null if none arrived. Lets hosts pump unsolicited
+    /// StatusChanged notifications while idle between commands.</summary>
+    public async Task<byte[]?> TryReadReportAsync(CancellationToken ct = default)
+    {
+        int n;
+        try { n = await _stream.ReadAsync(_readBuf, ct); }
+        catch { return null; }
+        if (n == PacketLength + 1 && _readBuf[0] == ReportId)
+            return _readBuf[1..];
+        if (n == PacketLength)
+            return (byte[])_readBuf.Clone();
+        return null;
+    }
 
     /// <summary>Re-read a flash field after a change notification (vendor rn()).</summary>
     public Task<byte[]?> ReadFieldAsync(ushort offset, byte len, CancellationToken ct = default)

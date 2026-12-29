@@ -21,6 +21,12 @@ public readonly struct MouseKind : IEquatable<MouseKind>
 public sealed record MouseBattery(int? LevelPercent, bool Charging, int? VoltageMilliVolts);
 
 /// <summary>
+/// 8K-dongle status LED (cmds 20/21). Vendor modes: 1 = report rate color,
+/// 2 = battery level color, 3 = battery warning only (off until low).
+/// </summary>
+public sealed record DongleRgbState(byte Mode, Color Color1, Color Color2, Color Color3);
+
+/// <summary>
 /// Base class for ControlHub-protocol mice (Attack Shark and siblings — same
 /// vendor SDK as the "ATTACK SHARK MOUSE HUB" / controlhub.top app).
 /// Talks exclusively through IHidStream so it runs natively and in the browser.
@@ -140,7 +146,39 @@ public abstract class AjazzMouse : IAsyncDisposable
         return true;
     }
 
-    // ── Setters (each writes flash fields, like the vendor app) ───────────
+    /// <summary>
+    /// One short-timeout peek for an unsolicited report (StatusChanged etc.).
+    /// Returns the 16-byte payload, or null when the device sent nothing —
+    /// hosts poll this while idle. The tiny read window keeps the shared
+    /// stream (and the caller's command lock) from being held long.
+    /// </summary>
+    public async Task<byte[]?> TryReadNotificationAsync(CancellationToken ct = default)
+    {
+        Stream.ReadTimeout = 120;
+        try { return await Proto.TryReadReportAsync(ct); }
+        finally { Stream.ReadTimeout = 500; }
+    }
+
+    /// <summary>
+    /// Re-read the CurrentDpi flash field after the mouse changed the active
+    /// DPI stage itself (its DPI button; vendor rn(CurrentDPI, 2) on
+    /// StatusChanged bit 0). Updates Settings.ActiveDpiStage in place.
+    /// </summary>
+    public async Task<bool> RefreshActiveDpiAsync(CancellationToken ct = default)
+    {
+        if (Settings is null) return false;
+        var rep = await Proto.ReadFieldAsync((ushort)MouseSettings.Off.CurrentDpi, 2, ct);
+        if (rep is null) return false;
+        // Reply carries the field at b5 with its [value, 85-value] checksum.
+        if (!ControlHubProtocol.FieldValid(rep.AsSpan(5), 0)) return false;
+        if (rep[5] >= Settings.DpiStages.Length) return false;
+        Settings.ActiveDpiStage = rep[5];
+        return true;
+    }
+
+    // ── Setters (each writes flash fields, like the vendor app). On success
+    // the decoded Settings image is updated in place, so callers never need
+    // a full re-read to keep their view consistent. ─────────────────────────
 
     /// <summary>Set the polling rate in Hz (125..8000 depending on model/connection).</summary>
     public async Task<bool> SetReportRateAsync(int hz, CancellationToken ct = default)
@@ -151,6 +189,7 @@ public abstract class AjazzMouse : IAsyncDisposable
             throw new ArgumentOutOfRangeException(nameof(hz), $"{hz} Hz exceeds the {ConnectionMaxReportRate} Hz limit of the current connection");
 
         var rep = await Proto.WriteFieldAsync((ushort)MouseSettings.Off.ReportRate, MouseSettings.EncodeReportRate(hz), ct);
+        if (rep is not null && Settings is not null) Settings.ReportRateHz = hz;
         return rep is not null;
     }
 
@@ -158,6 +197,7 @@ public abstract class AjazzMouse : IAsyncDisposable
     {
         if (stage is < 0 or > 7) throw new ArgumentOutOfRangeException(nameof(stage));
         var rep = await Proto.WriteFieldAsync((ushort)MouseSettings.Off.CurrentDpi, (byte)stage, ct);
+        if (rep is not null && Settings is not null) Settings.ActiveDpiStage = stage;
         return rep is not null;
     }
 
@@ -172,13 +212,21 @@ public abstract class AjazzMouse : IAsyncDisposable
             throw new ArgumentOutOfRangeException(nameof(value), $"DPI must be {DpiSensor.MinDpi}..{MaxDpi}");
 
         var rec = MouseSettings.EncodeDpiStage(value, DpiSensor);
-        return await Proto.WriteFlashAsync((ushort)(MouseSettings.Off.DpiValue + stage * 4), rec, ct);
+        if (!await Proto.WriteFlashAsync((ushort)(MouseSettings.Off.DpiValue + stage * 4), rec, ct))
+            return false;
+        if (Settings is not null && stage < Settings.DpiStages.Length)
+            Settings.DpiStages[stage] = value;
+        return true;
     }
 
     public async Task<bool> SetDpiColorAsync(int stage, Color color, CancellationToken ct = default)
     {
         if (stage is < 0 or > 7) throw new ArgumentOutOfRangeException(nameof(stage));
-        return await Proto.WriteFlashAsync((ushort)(MouseSettings.Off.DpiColor + stage * 4), MouseSettings.EncodeDpiColor(color), ct);
+        if (!await Proto.WriteFlashAsync((ushort)(MouseSettings.Off.DpiColor + stage * 4), MouseSettings.EncodeDpiColor(color), ct))
+            return false;
+        if (Settings is not null && stage < Settings.DpiStages.Length)
+            Settings.DpiStages[stage] = Settings.DpiStages[stage] with { Color = color };
+        return true;
     }
 
     /// <summary>Write the light record (mode/color/speed/brightness) and its on/off field.</summary>
@@ -186,8 +234,258 @@ public abstract class AjazzMouse : IAsyncDisposable
     {
         if (!await Proto.WriteFlashAsync((ushort)MouseSettings.Off.Light, MouseSettings.EncodeLightRecord(light), ct))
             return false;
-        return await Proto.WriteFieldAsync((ushort)MouseSettings.Off.LightState, (byte)(light.On ? 1 : 0), ct) is not null;
+        var rep = await Proto.WriteFieldAsync((ushort)MouseSettings.Off.LightState, (byte)(light.On ? 1 : 0), ct);
+        if (rep is not null && Settings is not null) Settings.Light = light;
+        return rep is not null;
     }
+
+    // ── DPI effect light (wheel/DPI LED, vendor "DPI Lighting Effect") ─────
+    // Vendor behaviour reproduced: picking a mode writes the mode byte AND
+    // turns the light on; "off" only clears the state byte, keeping the mode.
+
+    /// <summary>Clear or set the DPI light state byte (mode is remembered).</summary>
+    public async Task<bool> SetDpiLightOnAsync(bool on, CancellationToken ct = default)
+    {
+        var rep = await Proto.WriteFieldAsync((ushort)MouseSettings.Off.DpiEffectState, (byte)(on ? 1 : 0), ct);
+        if (rep is not null && Settings is not null)
+            Settings.DpiEffect = Settings.DpiEffect with { On = on };
+        return rep is not null;
+    }
+
+    /// <summary>Select DPI light mode (1 = Always On, 2 = Breathing) and switch the light on.</summary>
+    public async Task<bool> SetDpiLightModeAsync(byte mode, CancellationToken ct = default)
+    {
+        if (mode is not (1 or 2)) throw new ArgumentOutOfRangeException(nameof(mode), "DPI light modes: 1 = Always On, 2 = Breathing");
+        if (await Proto.WriteFieldAsync((ushort)MouseSettings.Off.DpiEffectMode, mode, ct) is null)
+            return false;
+        if (!await SetDpiLightOnAsync(true, ct)) return false;
+        if (Settings is not null)
+            Settings.DpiEffect = Settings.DpiEffect with { On = true, Mode = mode };
+        return true;
+    }
+
+    /// <summary>Set DPI light brightness (UI level 1..10, encoded per the vendor's byte table).</summary>
+    public async Task<bool> SetDpiLightBrightnessAsync(int level, CancellationToken ct = default)
+    {
+        if (level is < 1 or > 10) throw new ArgumentOutOfRangeException(nameof(level));
+        var rep = await Proto.WriteFieldAsync((ushort)MouseSettings.Off.DpiEffectBrightness,
+            MouseDpiEffect.ByteFromLevel(level), ct);
+        if (rep is not null && Settings is not null)
+            Settings.DpiEffect = Settings.DpiEffect with { BrightnessLevel = level };
+        return rep is not null;
+    }
+
+    /// <summary>Set DPI light breathing speed (1..5; unused by the Always On mode).</summary>
+    public async Task<bool> SetDpiLightSpeedAsync(int speed, CancellationToken ct = default)
+    {
+        if (speed is < 1 or > 5) throw new ArgumentOutOfRangeException(nameof(speed));
+        var rep = await Proto.WriteFieldAsync((ushort)MouseSettings.Off.DpiEffectSpeed, (byte)speed, ct);
+        if (rep is not null && Settings is not null)
+            Settings.DpiEffect = Settings.DpiEffect with { Speed = speed };
+        return rep is not null;
+    }
+
+    // ── Sensor tuning (vendor "Sensor" + "Advanced" tabs) ─────────────────
+
+    /// <summary>Number of active DPI stages (1..MaxDpiStages).</summary>
+    public async Task<bool> SetMaxDpiStagesAsync(int count, CancellationToken ct = default)
+    {
+        if (count is < 1 or > 8 || count > MaxDpiStages)
+            throw new ArgumentOutOfRangeException(nameof(count), $"1..{MaxDpiStages}");
+        var rep = await Proto.WriteFieldAsync((ushort)MouseSettings.Off.MaxDpiStage, (byte)count, ct);
+        if (rep is not null && Settings is not null) Settings.DpiStageCount = count;
+        return rep is not null;
+    }
+
+    /// <summary>Lift-off distance code (model table, e.g. 3950: 3=0.7mm, 1=1mm, 2=2mm).</summary>
+    public async Task<bool> SetLodAsync(int code, CancellationToken ct = default)
+    {
+        if (code is < 0 or > 7) throw new ArgumentOutOfRangeException(nameof(code));
+        var rep = await Proto.WriteFieldAsync((ushort)MouseSettings.Off.Lod, (byte)code, ct);
+        if (rep is not null && Settings is not null) Settings.Lod = code;
+        return rep is not null;
+    }
+
+    /// <summary>Key de-shake (debounce) time in ms (0..15; lower risks double clicks).</summary>
+    public async Task<bool> SetDebounceAsync(int ms, CancellationToken ct = default)
+    {
+        if (ms is < 0 or > 15) throw new ArgumentOutOfRangeException(nameof(ms));
+        var rep = await Proto.WriteFieldAsync((ushort)MouseSettings.Off.DebounceTime, (byte)ms, ct);
+        if (rep is not null && Settings is not null) Settings.DebounceMs = ms;
+        return rep is not null;
+    }
+
+    public async Task<bool> SetMotionSyncAsync(bool on, CancellationToken ct = default)
+    {
+        var rep = await Proto.WriteFieldAsync((ushort)MouseSettings.Off.MotionSync, (byte)(on ? 1 : 0), ct);
+        if (rep is not null && Settings is not null) Settings.MotionSync = on;
+        return rep is not null;
+    }
+
+    /// <summary>Straight-line correction (vendor "Angle").</summary>
+    public async Task<bool> SetAngleSnapAsync(bool on, CancellationToken ct = default)
+    {
+        var rep = await Proto.WriteFieldAsync((ushort)MouseSettings.Off.AngleSnap, (byte)(on ? 1 : 0), ct);
+        if (rep is not null && Settings is not null) Settings.AngleSnap = on;
+        return rep is not null;
+    }
+
+    /// <summary>Ripple correction (vendor "Ripple").</summary>
+    public async Task<bool> SetRippleAsync(bool on, CancellationToken ct = default)
+    {
+        var rep = await Proto.WriteFieldAsync((ushort)MouseSettings.Off.Ripple, (byte)(on ? 1 : 0), ct);
+        if (rep is not null && Settings is not null) Settings.Ripple = on;
+        return rep is not null;
+    }
+
+    /// <summary>Sensor power mode: 0 = LP, 1 = HP (wired Corded mode is automatic).</summary>
+    public async Task<bool> SetSensorModeAsync(int mode, CancellationToken ct = default)
+    {
+        if (mode is not (0 or 1)) throw new ArgumentOutOfRangeException(nameof(mode), "0 = LP, 1 = HP");
+        var rep = await Proto.WriteFieldAsync((ushort)MouseSettings.Off.SensorMode, (byte)mode, ct);
+        if (rep is not null && Settings is not null) Settings.SensorMode = mode;
+        return rep is not null;
+    }
+
+    /// <summary>Sleep time code (vendor table: 1,3,6,12,30,60,90 ≈ 10 s .. 15 min).</summary>
+    public async Task<bool> SetSleepTimeAsync(int code, CancellationToken ct = default)
+    {
+        if (code is < 0 or > 127) throw new ArgumentOutOfRangeException(nameof(code));
+        var rep = await Proto.WriteFieldAsync((ushort)MouseSettings.Off.SleepTime, (byte)code, ct);
+        if (rep is not null && Settings is not null) Settings.SleepTime = code;
+        return rep is not null;
+    }
+
+    // ── Button remap (vendor "Button" tab, flash KeyFunction region) ──────
+
+    /// <summary>
+    /// Write one button's remap record (index 0 L, 1 R, 2 M, 3 back, 4 fwd).
+    /// The vendor refuses to disable the left button; reproduced here.
+    /// </summary>
+    public async Task<bool> SetKeyFunctionAsync(int index, MouseKeyFunction fn, CancellationToken ct = default)
+    {
+        if (index is < 0 or > 4) throw new ArgumentOutOfRangeException(nameof(index));
+        if (index == 0 && fn.Type == MouseKeyType.Disable)
+            throw new ArgumentException("The left button must be retained", nameof(fn));
+
+        if (!await Proto.WriteFlashAsync((ushort)(MouseSettings.Off.KeyFunction + index * 4),
+                MouseSettings.EncodeKeyFunction(fn), ct))
+            return false;
+        if (Settings is not null)
+        {
+            var funcs = (MouseKeyFunction[])Settings.KeyFunctions.Clone();
+            while (funcs.Length <= index) funcs = [.. funcs, new MouseKeyFunction(MouseKeyType.MouseKey, 0x0100 << funcs.Length)];
+            funcs[index] = fn;
+            Settings.KeyFunctions = funcs;
+        }
+        return true;
+    }
+
+    // ── Macros (per-button 384-byte flash slots, vendor "Macro" tab) ──────
+
+    /// <summary>
+    /// Read one button's macro slot (768 + 384·button). Returns the decoded
+    /// macro with the loop mode filled in from that button's KeyFunction
+    /// (param low byte); an untouched slot decodes to an empty macro.
+    /// </summary>
+    public async Task<MouseMacro?> ReadMacroAsync(int button, CancellationToken ct = default)
+    {
+        if (button is < 0 or > 4) throw new ArgumentOutOfRangeException(nameof(button));
+        var slot = new byte[MouseMacroCodec.SlotSize];
+        ushort start = (ushort)(MouseSettings.Off.Macro + button * MouseMacroCodec.SlotSize);
+        if (!await Proto.ReadFlashAsync(start, (ushort)(start + MouseMacroCodec.SlotSize), slot, ct))
+            return null;
+        var macro = MouseMacroCodec.Decode(slot);
+        int loop = 0;
+        if (Settings is not null && button < Settings.KeyFunctions.Length)
+        {
+            var fn = Settings.KeyFunctions[button];
+            if (fn.Type == MouseKeyType.Macro) loop = fn.Param & 0xFF;
+        }
+        return macro with { Loop = loop == 0 ? MouseMacro.LoopUntilReleased : loop };
+    }
+
+    /// <summary>
+    /// Write a button's macro and bind the button to it (KeyFunction type 6,
+    /// param = button &lt;&lt; 8 | loop) — one press of the vendor's save flow.
+    /// </summary>
+    public async Task<bool> SetMacroAsync(int button, MouseMacro macro, CancellationToken ct = default)
+    {
+        if (button is < 0 or > 4) throw new ArgumentOutOfRangeException(nameof(button));
+        if (!await SetKeyFunctionAsync(button, new MouseKeyFunction(MouseKeyType.Macro, (button << 8) | (macro.Loop & 0xFF)), ct))
+            return false;
+        ushort start = (ushort)(MouseSettings.Off.Macro + button * MouseMacroCodec.SlotSize);
+        return await Proto.WriteFlashAsync(start, MouseMacroCodec.Encode(macro), ct);
+    }
+
+    /// <summary>Erase a button's macro slot (384 zero bytes) and restore the
+    /// button to its default key. Vendor `Restore_MS_Macro`.</summary>
+    public async Task<bool> ClearMacroAsync(int button, CancellationToken ct = default)
+    {
+        if (button is < 0 or > 4) throw new ArgumentOutOfRangeException(nameof(button));
+        ushort start = (ushort)(MouseSettings.Off.Macro + button * MouseMacroCodec.SlotSize);
+        if (!await Proto.WriteFlashAsync(start, new byte[MouseMacroCodec.SlotSize], ct))
+            return false;
+        await SetKeyFunctionAsync(button, new MouseKeyFunction(MouseKeyType.MouseKey, 0x0100 << button), ct);
+        return true;
+    }
+
+    // ── Live commands (not flash-backed) ──────────────────────────────────
+
+    /// <summary>Switch the active on-device profile (Configuration N, 0-based).</summary>
+    public async Task<bool> SetProfileAsync(int profile, CancellationToken ct = default)
+    {
+        if (profile is < 0 or > 3) throw new ArgumentOutOfRangeException(nameof(profile));
+        var rep = await Proto.TransactAsync(ControlHubProtocol.Cmd.SetCurrentConfig,
+            payload: [(byte)profile], ct: ct);
+        return rep is not null;
+    }
+
+    /// <summary>Factory reset: firmware restores defaults (device re-initialises).</summary>
+    public async Task<bool> RestoreFactoryAsync(CancellationToken ct = default)
+        => await Proto.TransactAsync(ControlHubProtocol.Cmd.ClearSetting, ct: ct) is not null;
+
+    /// <summary>Read long-distance (anti-interference) mode via cmd 23.</summary>
+    public async Task<bool?> ReadLongRangeAsync(CancellationToken ct = default)
+    {
+        var rep = await Proto.TransactAsync(ControlHubProtocol.Cmd.GetLongRangeMode, ct: ct);
+        return rep is null ? null : rep[5] == 1;
+    }
+
+    public async Task<bool> SetLongRangeAsync(bool on, CancellationToken ct = default)
+    {
+        var rep = await Proto.TransactAsync(ControlHubProtocol.Cmd.SetLongRangeMode,
+            payload: [(byte)(on ? 1 : 0)], ct: ct);
+        return rep is not null;
+    }
+
+    /// <summary>8K-dongle status LED (cmd 21): mode + 3 colors.</summary>
+    public async Task<DongleRgbState?> ReadDongleRgbAsync(CancellationToken ct = default)
+    {
+        var rep = await Proto.TransactAsync(ControlHubProtocol.Cmd.Get4KDongleRGBValue, ct: ct);
+        if (rep is null) return null;
+        return new DongleRgbState(rep[5],
+            new Color(rep[6], rep[7], rep[8]),
+            new Color(rep[9], rep[10], rep[11]),
+            new Color(rep[12], rep[13], rep[14]));
+    }
+
+    /// <summary>Write the 8K-dongle status LED (cmd 20, 10-byte payload).</summary>
+    public async Task<bool> SetDongleRgbAsync(DongleRgbState state, CancellationToken ct = default)
+    {
+        byte[] payload =
+        [
+            state.Mode,
+            state.Color1.R, state.Color1.G, state.Color1.B,
+            state.Color2.R, state.Color2.G, state.Color2.B,
+            state.Color3.R, state.Color3.G, state.Color3.B,
+        ];
+        var rep = await Proto.TransactAsync(ControlHubProtocol.Cmd.Set4KDongleRGB, payload: payload, ct: ct);
+        return rep is not null;
+    }
+
+    /// <summary>Slider table: every encodable DPI value up to this model's max.</summary>
+    public IReadOnlyList<int> BuildDpiStepTable() => DpiSensor.BuildStepTable(Math.Min(MaxDpi, DpiSensor.MaxEncodableDpi));
 
     private bool dpiOutOfRange(int dpi)
         => dpi < DpiSensor.MinDpi || dpi > Math.Min(MaxDpi, DpiSensor.MaxEncodableDpi);

@@ -12,6 +12,10 @@ public enum MouseFeatures
     Light       = 1 << 4,
     Profiles    = 1 << 5,
     DongleInfo  = 1 << 6,
+    Remap       = 1 << 7,
+    SensorTuning = 1 << 8,
+    DongleRgb   = 1 << 9,
+    LongRange   = 1 << 10,
 }
 
 /// <summary>

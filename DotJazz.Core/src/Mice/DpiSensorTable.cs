@@ -28,6 +28,20 @@ public sealed class DpiSensorTable
     public int MaxEncodableDpi => Ranges[^1].Max;
 
     /// <summary>
+    /// Every DPI value this sensor can encode up to maxDpi, ascending. The web
+    /// UI uses it as a slider position ↔ DPI table (vendor pickers walk the
+    /// same per-range steps).
+    /// </summary>
+    public IReadOnlyList<int> BuildStepTable(int maxDpi)
+    {
+        var list = new List<int>();
+        foreach (var r in Ranges)
+            for (int dpi = r.Min; dpi <= Math.Min(r.Max, maxDpi); dpi += r.Step)
+                list.Add(dpi);
+        return list;
+    }
+
+    /// <summary>
     /// Encode a DPI value into (raw10, dpiEx). Picks the range the value falls
     /// into; the range's multiplier (1, 2 or 4) and step bring it down to the
     /// raw register value — exactly the vendor's ns() algorithm.

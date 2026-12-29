@@ -14,7 +14,12 @@ public sealed class WebHidStream : IHidStream
     }
 
     public string DevicePath { get; }
-    public int ReadTimeout { set { /* not applicable in WebHID; use ct instead */ } }
+
+    // WebHID has no polling Read; receiveReport(timeoutMs) is the JS-side wait.
+    // Honoring ReadTimeout lets idle notification pumps peek with a tiny
+    // window instead of blocking the shared command lock for a full second.
+    private int _readTimeoutMs = 1000;
+    public int ReadTimeout { set => _readTimeoutMs = Math.Clamp(value, 50, 5000); }
 
     public Task WriteAsync(byte[] buf, CancellationToken ct = default)
         => _ref.InvokeVoidAsync("sendReport", ct, (byte)0, buf).AsTask();
@@ -30,7 +35,7 @@ public sealed class WebHidStream : IHidStream
     /// </summary>
     public async Task<int> ReadAsync(byte[] buf, CancellationToken ct = default)
     {
-        var result = await _ref.InvokeAsync<byte[]?>("receiveReport", ct, 1000);
+        var result = await _ref.InvokeAsync<byte[]?>("receiveReport", ct, _readTimeoutMs);
         if (result is null) return 0;
         result.CopyTo(buf, 0);
         return result.Length;
