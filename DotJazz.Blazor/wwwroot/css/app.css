@@ -1259,6 +1259,7 @@ hr.div{
 }
 .function-list .list-item:last-child{ border-bottom:none; }
 .function-list .list-item:hover{ background:var(--hover); color:var(--ink-0); }
+.function-list .list-item.selected{ color:var(--steel); background:color-mix(in srgb, var(--steel) 8%, transparent); }
 .function-list .list-item.selected{ background:color-mix(in srgb, var(--steel) 12%, transparent); color:var(--steel); }
 .function-list .list-item .code{ color:var(--ink-2); font-size:10.5px; }
 .function-list .empty{ padding:18px; text-align:center; color:var(--ink-2); font-size:11.5px; }
@@ -1279,3 +1280,242 @@ hr.div{
   transition:.15s;
 }
 .gif-upload-btn:hover{ color:var(--steel); border-color:var(--steel-dim); }
+/* ===================== Mouse (ControlHub) ===================== */
+
+/* Deck: the mouse is much narrower than a 180-unit keyboard row — let the
+   deck shrink-wrap it and centre the preview instead of filling the stage.
+   The generous padding + dashed inset reads as a stitched mousepad. */
+.deck-mouse{ padding:56px 44px 40px; }
+.deck-mouse .deck-label{ top:16px; right:20px; }
+.deck-mouse::after{
+  content:""; position:absolute; inset:11px; border-radius:16px;
+  border:1.5px dashed rgba(255,255,255,.09); pointer-events:none;
+}
+html.light .deck-mouse::after{ border-color:rgba(20,22,26,.14); }
+#mouse{ display:flex; flex-direction:column; align-items:center; gap:26px; }
+.mouse-body{
+  width:360px; height:auto;
+  filter:drop-shadow(0 30px 40px rgba(0,0,0,.55));
+}
+html.light .mouse-body{ filter:drop-shadow(0 20px 26px rgba(24,26,30,.22)); }
+
+/* Shell + buttons: the key-cap surfaces, so the mouse reads as family with
+   the keyboard deck in both themes. Seams are the key-edge colour. */
+.m-shell{ fill:url(#m-shell); stroke:var(--key-edge); stroke-width:2.5; }
+.m-seam{ fill:none; stroke:var(--key-edge); stroke-width:2; opacity:.8; }
+.m-well{ fill:#0d0e10; stroke:var(--key-edge); stroke-width:1.5; }
+html.light .m-well{ fill:#e3e5e8; }
+.m-wheel{ fill:url(#m-wheel); stroke:#000; stroke-width:1; }
+.m-ribs line{ stroke:#000; stroke-width:1.6; opacity:.45; }
+.m-sidebtn{ fill:var(--key-top); stroke:var(--key-edge); stroke-width:1.8; }
+.m-port{ fill:#0b0c0e; }
+
+/* DPI LED — the mouse's only light. Colour/period come from inline custom
+   properties (--dpi-color/-dur, see Home.MouseFxStyle). Flat on purpose:
+   the physical indicator is a small emissive slot, not a lamp. */
+.m-led rect{
+  fill:var(--dpi-color, transparent);
+  transition:fill .25s;
+}
+#mouse.dpi-breath .m-led rect{
+  animation:dpi-breathe var(--dpi-dur, 3s) ease-in-out infinite;
+}
+@keyframes dpi-breathe{ 0%, 100%{ opacity:.08; } 50%{ opacity:1; } }
+
+/* Interactive stage strip under the mouse — mirrors the LED colours and is
+   the click target for switching stages. */
+.dpi-strip{ display:flex; flex-wrap:wrap; justify-content:center; gap:7px; max-width:560px; }
+.dpi-pill{
+  display:flex; align-items:center; gap:7px;
+  padding:5px 11px; border-radius:999px;
+  background:var(--glass); border:1px solid var(--line);
+  backdrop-filter:blur(6px);
+  font-family:'JetBrains Mono', monospace; font-size:10.5px; color:var(--ink-2);
+  cursor:pointer; transition:.14s;
+}
+.dpi-pill:hover{ color:var(--ink-0); border-color:var(--panel-edge); }
+.dpi-pill .d{
+  width:9px; height:9px; border-radius:50%; background:var(--dot-color, var(--ink-2));
+  box-shadow:0 0 6px -1px var(--dot-color, transparent);
+}
+.dpi-pill.active{
+  color:var(--ink-0);
+  border-color:var(--dot-color, var(--steel));
+  animation:dpi-pill-breathe 2.8s ease-in-out infinite;
+}
+/* The active stage breathes with the dot's own colour — a halo that swells
+   and recedes, echoing what the mouse's LED does under breathing mode. */
+@keyframes dpi-pill-breathe{
+  0%, 100%{ box-shadow:0 0 6px -4px var(--dot-color, var(--steel)); }
+  50%{ box-shadow:0 0 16px 1px var(--dot-color, var(--steel)); }
+}
+@media (prefers-reduced-motion: reduce){
+  .dpi-pill.active{ animation:none; box-shadow:0 0 12px -3px var(--dot-color, var(--steel)); }
+}
+
+/* Device panel */
+.batt-track{
+  height:8px; border-radius:999px; overflow:hidden;
+  background:var(--track); border:1px solid var(--line);
+}
+.batt-fill{
+  height:100%; border-radius:999px;
+  background:linear-gradient(90deg, #2ea043, #57d468);
+  transition:width .4s ease;
+}
+.batt-fill.low{ background:linear-gradient(90deg, #a03028, var(--danger)); }
+
+/* Charging: a light band flows through the fill left to right. */
+.batt-fill.charging{
+  position:relative; overflow:hidden;
+  background:linear-gradient(90deg, #2ea043, #7de08a);
+}
+.batt-fill.charging::after{
+  content:""; position:absolute; top:0; bottom:0; left:0; width:40%;
+  background:linear-gradient(100deg, transparent, rgba(255,255,255,.6), transparent);
+  animation:batt-flow 1.4s cubic-bezier(.45,.05,.55,.95) infinite;
+}
+@keyframes batt-flow{
+  from{ transform:translateX(-100%); }
+  to{ transform:translateX(250%); }
+}
+@media (prefers-reduced-motion:reduce){ .batt-fill.charging::after{ animation:none; opacity:.3; } }
+
+.info-grid{
+  display:grid; grid-template-columns:auto 1fr; gap:5px 16px;
+  font-size:11px; margin-top:4px;
+}
+.info-grid .k{ color:var(--ink-2); letter-spacing:.4px; }
+.info-grid .v{ color:var(--ink-0); text-align:right; font-family:'JetBrains Mono', monospace; font-size:10.5px; }
+
+.sleep-note{
+  display:flex; gap:12px; align-items:flex-start;
+  padding:12px 14px; border-radius:9px;
+  background:color-mix(in srgb, var(--steel) 7%, var(--input));
+  border:1px solid var(--steel-dim);
+  color:var(--ink-1); font-size:11.5px; line-height:1.55;
+}
+.sleep-note .sleep-ic{ color:var(--steel); font-size:16px; line-height:1.2; }
+
+/* DPI stage rows */
+.dpi-rows{ display:flex; flex-direction:column; gap:10px; }
+.dpi-row{ display:flex; align-items:center; gap:11px; }
+.dpi-row input[type="range"]{ flex:1; min-width:0; }
+.dpi-radio{
+  flex-shrink:0; width:17px; height:17px; border-radius:50%;
+  border:1.5px solid var(--panel-edge); background:var(--input);
+  cursor:pointer; padding:0; transition:.13s;
+}
+.dpi-radio:hover{ border-color:var(--ink-2); }
+.dpi-row.active .dpi-radio{
+  border-color:var(--steel);
+  background:radial-gradient(circle, var(--steel) 0 4.5px, var(--input) 5px);
+  box-shadow:0 0 8px -2px var(--steel);
+}
+.dpi-num{
+  flex-shrink:0; min-width:48px; text-align:right;
+  font-family:'JetBrains Mono', monospace; font-size:10.5px; color:var(--ink-1);
+}
+.dpi-dot-wrap{ flex-shrink:0; display:flex; }
+.dpi-dot-wrap input[type="color"]{
+  width:23px; height:23px; border-radius:50%; padding:0;
+  border:1.5px solid var(--panel-edge); background:none;
+}
+.dpi-dot-wrap input[type="color"]::-webkit-color-swatch-wrapper{ padding:2px; }
+.dpi-dot-wrap input[type="color"]::-webkit-color-swatch{ border:none; border-radius:50%; }
+.dpi-dot-wrap input[type="color"]::-moz-color-swatch{ border:none; border-radius:50%; }
+
+/* Text labels in the segmented control (the keyboard's uses glyphs). */
+.field .segmented button{ font-size:11px; letter-spacing:.4px; }
+
+/* Vendor mode-gating: brightness/speed fields that the firmware ignores. */
+.field-disabled{ opacity:.4; pointer-events:none; }
+
+/* Sensor panel toggle switches — pill + knob drawn from the same tokens as
+   the segmented controls, so on-state reads like everything else. */
+.mouse-toggles{ display:flex; flex-direction:column; gap:11px; }
+.switch-row{ display:flex; align-items:center; gap:11px; font-size:12.5px; color:var(--ink-1); }
+.switch{
+  flex-shrink:0; position:relative; width:32px; height:18px; padding:0;
+  border-radius:999px; border:1px solid var(--panel-edge); background:var(--input);
+  cursor:pointer; transition:.15s;
+}
+.switch::after{
+  content:""; position:absolute; top:2px; left:2px; width:12px; height:12px;
+  border-radius:50%; background:var(--ink-2); transition:.15s ease;
+}
+.switch:hover{ border-color:var(--ink-2); }
+.switch.on{ background:color-mix(in srgb, var(--steel) 28%, var(--input)); border-color:var(--steel-dim); }
+.switch.on::after{ left:16px; background:var(--steel); box-shadow:0 0 8px -1px var(--steel); }
+
+.map-rows{ display:flex; flex-direction:column; gap:8px; }
+.map-row{
+  display:flex; align-items:center; gap:10px; width:100%;
+  padding:10px 12px; border-radius:8px; text-align:left;
+  border:1px solid var(--panel-edge); background:var(--input);
+  color:var(--ink-0); font-family:'Inter', sans-serif; font-size:13px;
+  cursor:pointer; transition:.13s;
+}
+.map-row:hover{ border-color:var(--steel-dim); background:var(--hover); }
+.map-row .chev{ margin-left:auto; color:var(--ink-2); flex-shrink:0; }
+.map-name{ flex-shrink:0; width:104px; font-size:12px; color:var(--ink-1); }
+.map-target{
+  font-family:'JetBrains Mono', monospace; font-size:11px; color:var(--ink-2);
+}
+.map-row.remapped .map-target{ color:var(--steel); }
+.map-group{
+  padding:7px 11px 3px;
+  font-size:10px; text-transform:uppercase; letter-spacing:.8px; color:var(--ink-2);
+}
+.map-values{ display:grid; grid-template-columns:repeat(4,1fr); }
+.map-values .dropdown-item{ justify-content:center; font-size:12px; padding:8px 4px; }
+.map-values .list-item{ justify-content:center; font-size:12px; padding:9px 4px; }
+.map-values .list-item .code{ display:none; }
+
+/* Macro editor — step table + record/insert controls. */
+.macro-count{ width:120px; margin:8px 0 0; }
+.macro-steps{
+  max-height:240px; overflow-y:auto; display:flex; flex-direction:column; gap:3px;
+  border:1px solid var(--panel-edge); border-radius:9px; padding:8px;
+  background:var(--input);
+}
+.macro-steps.recording{ border-color:var(--steel); box-shadow:0 0 0 1px var(--steel-dim) inset; }
+.macro-step{
+  display:flex; align-items:center; gap:9px;
+  font-family:'JetBrains Mono', monospace; font-size:11px;
+  padding:3px 5px; border-radius:6px;
+}
+.macro-step:nth-child(odd){ background:rgba(255,255,255,.02); }
+.macro-step .ms-i{ width:20px; text-align:right; color:var(--ink-2); flex:none; }
+.macro-step .ms-kind{
+  width:52px; flex:none; padding:1px 0; text-align:center; border-radius:5px; font-size:9.5px;
+  letter-spacing:.4px; text-transform:uppercase;
+  color:var(--steel); background:color-mix(in srgb, var(--steel) 14%, transparent);
+}
+.macro-step.rel .ms-kind{
+  color:var(--ink-2); background:var(--hover);
+}
+.macro-step .ms-key{ flex:1; color:var(--ink-1); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.macro-step .ms-d{ color:var(--ink-2); font-size:9.5px; text-transform:uppercase; letter-spacing:.4px; }
+.macro-step .ms-in{
+  width:64px; padding:3px 6px; text-align:right; color:var(--ink-1);
+  background:var(--bg); border:1px solid var(--panel-edge); border-radius:5px;
+  font-family:inherit; font-size:11px;
+}
+.macro-step .ms-in:focus{ outline:none; border-color:var(--steel-dim); }
+.macro-step .ms-x{
+  flex:none; width:20px; height:20px; border:none; cursor:pointer;
+  background:transparent; color:var(--ink-2); border-radius:5px; font-size:11px;
+}
+.macro-step .ms-x:hover{ color:var(--danger,#e55); background:var(--hover); }
+.macro-insert{
+  display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin-top:12px;
+  font-size:11px; color:var(--ink-2); text-transform:uppercase; letter-spacing:.5px;
+}
+.macro-insert .btn{ padding:5px 10px; font-size:11px; }
+
+/* Invisible preview hit zones — hover tints the button area, click opens
+   the remap modal (same affordance as .key.remappable on the keyboard). */
+.m-hit{ fill:rgba(255,255,255,0); cursor:pointer; transition:fill .12s ease; }
+.m-hit:hover{ fill:rgba(255,255,255,.09); }
+html.light .m-hit:hover{ fill:rgba(20,24,30,.07); }

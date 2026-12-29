@@ -2,7 +2,7 @@
 @* Catch-all: on GitHub Pages the 404.html fallback serves index.html for
    unknown paths, and the router must then render the app. *@
 @page "/{*path}"
-@inject KeyboardSessionService Session
+@inject StudioSession Session
 @inject SettingsService Settings
 @inject IJSRuntime JS
 @implements IDisposable
@@ -19,7 +19,7 @@
         <div class="brand-mark"></div>
         <div>
             <h1>DOTJAZZ<span>//</span>STUDIO</h1>
-            <small>RGB KEYBOARD EDITOR</small>
+            <small>KEYBOARD &amp; MOUSE EDITOR</small>
         </div>
     </div>
     <div class="header-actions">
@@ -66,14 +66,109 @@
            in here once Blazor renders (see the mover script). Blazor keeps
            this element static and never touches its foreign children. *@
         <div id="compat-slot"></div>
-        <div class="deck">
+        <div class="deck @(Session.Mouse is null ? "" : "deck-mouse")">
             <div class="deck-label">
-                <span>@(Session.Keyboard?.Name.ToUpperInvariant() ?? "NO DEVICE")</span>
+                <span>@(Session.Mouse?.Name.ToUpperInvariant() ?? Session.Keyboard?.Name.ToUpperInvariant() ?? "NO DEVICE")</span>
                 @if (Session.IsConnected)
                 {
                     <span class="live-tag">LIVE</span>
                 }
             </div>
+
+            @if (Session.Mouse is { } mdev)
+            {
+                @* Top-view preview of a ControlHub mouse, drawn to the R11
+                   Ultra's silhouette (shell, slim scroll wheel in its pocket,
+                   two flush thumb buttons). The only light the hardware has
+                   is the DPI LED strip behind the wheel pocket, so that is
+                   what glows — in the active stage's colour, animated by the
+                   DPI effect mode. Clicking a stage pill below activates it,
+                   like the button on the mouse. *@
+                <div id="mouse" class="mouse-preview @MouseFxClass" style="@MouseFxStyle">
+                    <svg class="mouse-body" viewBox="0 0 300 430" role="img" aria-label="@mdev.Name preview">
+                        <defs>
+                            <linearGradient id="m-shell" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0" stop-color="var(--key-top)"/>
+                                <stop offset=".55" stop-color="var(--deck)"/>
+                                <stop offset="1" stop-color="var(--key-bottom)"/>
+                            </linearGradient>
+                            <linearGradient id="m-wheel" x1="0" y1="0" x2="1" y2="0">
+                                <stop offset="0" stop-color="var(--key-edge)"/>
+                                <stop offset=".18" stop-color="var(--key-bottom)"/>
+                                <stop offset=".4" stop-color="var(--key-top)"/>
+                                <stop offset=".62" stop-color="var(--key-bottom)"/>
+                                <stop offset="1" stop-color="var(--key-edge)"/>
+                            </linearGradient>
+                            <radialGradient id="m-sheen" cx=".5" cy=".38" r=".6">
+                                <stop offset="0" stop-color="#ffffff" stop-opacity=".06"/>
+                                <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+                            </radialGradient>
+                            <clipPath id="m-clip">
+                                <path d="M150 8 C 244 8 254 60 254 172 L 254 246 C 254 334 207 412 150 412
+                                         C 93 412 46 334 46 246 L 46 172 C 46 60 56 8 150 8 Z"/>
+                            </clipPath>
+                        </defs>
+                        <path class="m-shell" d="M150 8 C 244 8 254 60 254 172 L 254 246 C 254 334 207 412 150 412
+                                                 C 93 412 46 334 46 246 L 46 172 C 46 60 56 8 150 8 Z"/>
+                        <ellipse cx="150" cy="280" rx="100" ry="112" fill="url(#m-sheen)" clip-path="url(#m-clip)"/>
+                        @* finger split + plate seam *@
+                        <path class="m-seam" d="M150 10 V 48"/>
+                        <path class="m-seam" d="M47 200 Q150 242 253 200"/>
+                        <rect class="m-port" x="136" y="9" width="28" height="5" rx="2.5"/>
+                        @* thumb buttons: flush, clipped by the shell silhouette *@
+                        <g clip-path="url(#m-clip)">
+                            <rect class="m-sidebtn" x="38" y="146" width="21" height="44" rx="7"/>
+                            <rect class="m-sidebtn" x="36" y="198" width="21" height="44" rx="7"/>
+                        </g>
+                        <rect class="m-well" x="132" y="52" width="36" height="96" rx="14"/>
+                        <rect class="m-wheel" x="136" y="58" width="28" height="72" rx="14"/>
+                        <g class="m-ribs">
+                            <line x1="140" y1="70" x2="160" y2="70"/>
+                            <line x1="140" y1="80" x2="160" y2="80"/>
+                            <line x1="140" y1="90" x2="160" y2="90"/>
+                            <line x1="140" y1="100" x2="160" y2="100"/>
+                            <line x1="140" y1="110" x2="160" y2="110"/>
+                            <line x1="140" y1="120" x2="160" y2="120"/>
+                        </g>
+                        <g class="m-led"><rect x="139" y="152" width="22" height="5" rx="2.5"/></g>
+                        @* Invisible per-button hit zones — same hover tooltip +
+                           click-to-remap flow as the keyboard caps. Clipped to the
+                           shell so the thumb zones can't spill off the silhouette.
+                           Thumb order: upper = forward (index 4), lower = back (3),
+                           per the vendor's cfg.json key map. *@
+                        <g clip-path="url(#m-clip)">
+                            <path class="m-hit" d="M150 8 C 56 8 46 60 46 172 L 47 200 Q 99 221 150 221 Z"
+                                  data-tip="@MouseTip(0)" @onclick="() => OnMouseButtonClicked(0)"/>
+                            <path class="m-hit" d="M150 8 C 244 8 254 60 254 172 L 253 200 Q 201 221 150 221 Z"
+                                  data-tip="@MouseTip(1)" @onclick="() => OnMouseButtonClicked(1)"/>
+                            <rect class="m-hit" x="132" y="52" width="36" height="96" rx="14"
+                                  data-tip="@MouseTip(2)" @onclick="() => OnMouseButtonClicked(2)"/>
+                            <rect class="m-hit" x="36" y="146" width="23" height="44" rx="7"
+                                  data-tip="@MouseTip(4)" @onclick="() => OnMouseButtonClicked(4)"/>
+                            <rect class="m-hit" x="34" y="198" width="23" height="44" rx="7"
+                                  data-tip="@MouseTip(3)" @onclick="() => OnMouseButtonClicked(3)"/>
+                        </g>
+                    </svg>
+                    <div class="dpi-strip" title="DPI stages — click to switch">
+                        @if (mdev.Settings is { } ms)
+                        {
+                            @for (int i = 0; i < ms.DpiStages.Length; i++)
+                            {
+                                var idx = i;
+                                var st = ms.DpiStages[idx];
+                                <button type="button"
+                                        class="dpi-pill @(idx == ms.ActiveDpiStage ? "active" : "")"
+                                        style="--dot-color:@Hex(st.Color)"
+                                        @onclick="() => OnActivateStage(idx)">
+                                    <span class="d"></span><span class="v">@DpiLabelFor(idx, st.X)</span>
+                                </button>
+                            }
+                        }
+                    </div>
+                </div>
+            }
+            else
+            {
             <div id="keyboard" class="@EffectPreviewClass @DirectionClass" style="@EffectPreviewStyle">
                 @for (int r = 0; r < KeyboardLayout.Rows.Count; r++)
                 {
@@ -132,6 +227,7 @@
                     </div>
                 }
             </div>
+            }
         </div>
 
         @* Zoom control for the preview. The gestures are the way in — drag anywhere
@@ -178,8 +274,426 @@
             </div></div>
         </div>
 
-        @{ var kb = Session.Keyboard; }
-        @if (kb is not null)
+        @{ var kb = Session.Keyboard; var mouse = Session.Mouse; }
+        @if (mouse is not null)
+        {
+            <div class="section @(Open("device") ? "" : "closed")">
+                <div class="panel-title collapsible" @onclick='() => ToggleSection("device")'>
+                    Device@(Chevron)
+                </div>
+                <div class="section-body"><div class="section-inner">
+
+                @if (Session.MouseAsleep)
+                {
+                    <div class="sleep-note">
+                        <span class="sleep-ic">◐</span>
+                        <span>The wireless mouse is asleep — the receiver answers, the mouse doesn't.
+                              Move it and hit Refresh.</span>
+                    </div>
+                    <button class="btn" style="margin-top:10px" @onclick="OnRefreshMouse">Refresh</button>
+                }
+                else if (mouse.Settings is { } dev)
+                {
+                    @if (mouse.Features.HasFlag(MouseFeatures.Battery) && Session.MouseBattery is { } batt)
+                    {
+                        <div class="field">
+                            <label>Battery <span class="val">@(batt.LevelPercent?.ToString() ?? "?")%@(batt.Charging ? " · charging" : "")</span></label>
+                            <div class="batt-track"><div class="batt-fill @(batt.LevelPercent <= 15 ? "low" : "") @(batt.Charging ? "charging" : "")"
+                                 style="width:@(Math.Clamp(batt.LevelPercent ?? 0, 0, 100))%"></div></div>
+                        </div>
+                    }
+
+                    <div class="info-grid">
+                        @if (mouse.Features.HasFlag(MouseFeatures.Version) && Session.MouseFirmwareVersion is string fw)
+                        {
+                            <span class="k">Firmware</span><span class="v">@fw</span>
+                        }
+                        @if (mouse.Features.HasFlag(MouseFeatures.DongleInfo) && Session.MouseDongleVersion is string dv)
+                        {
+                            <span class="k">Receiver</span><span class="v">@dv</span>
+                        }
+                        <span class="k">Connection</span><span class="v">@ConnLabel(mouse)</span>
+                        <span class="k">Variant</span><span class="v">cid @mouse.Cid · mid @mouse.Mid</span>
+                    </div>
+
+                    <button class="btn" style="margin-top:12px" @onclick="OnRefreshMouse">Refresh</button>
+                }
+                else
+                {
+                    <div class="hint">Could not read the config image — Refresh retries.</div>
+                }
+
+                </div></div>
+            </div>
+            <hr class="div" />
+
+            @if (mouse.Settings is not null && !Session.MouseAsleep)
+            {
+                <div class="section @(Open("perf") ? "" : "closed") @(_rateMenuOpen ? "menu-open" : "")">
+                    <div class="panel-title collapsible" @onclick='() => ToggleSection("perf")'>
+                        Performance@(Chevron)
+                    </div>
+                    <div class="section-body"><div class="section-inner">
+
+                    <div class="field">
+                        <label>Polling Rate</label>
+                        <div class="dropdown @(_rateMenuOpen ? "open" : "")">
+                            <button type="button" class="dropdown-toggle"
+                                    @onclick="() => _rateMenuOpen = !_rateMenuOpen">
+                                <span>@_mouseRate Hz</span>
+                                @(Chevron)
+                            </button>
+                            @if (_rateMenuOpen)
+                            {
+                                <div class="dropdown-backdrop" @onclick="() => _rateMenuOpen = false"></div>
+                                <div class="dropdown-menu" role="listbox">
+                                    @foreach (var hz in AvailableReportRates(mouse))
+                                    {
+                                        <div class="dropdown-item @(hz == _mouseRate ? "selected" : "")" role="option"
+                                             aria-selected="@(hz == _mouseRate)"
+                                             @onclick="() => OnRatePickedAsync(hz)">
+                                            <span>@hz Hz</span>
+                                            @if (hz == _mouseRate)
+                                            {
+                                                <svg class="tick" viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                                    <path d="M2 6.5 4.7 9 10 3.5"/>
+                                                </svg>
+                                            }
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                        <div class="hint">Higher rates drain the battery faster. The @(ConnMaxHz(mouse)) Hz ceiling comes from the current @ConnKind(mouse) link.</div>
+                    </div>
+
+                    </div></div>
+                </div>
+                <hr class="div" />
+
+                <div class="section @(Open("mdpi") ? "" : "closed")">
+                    <div class="panel-title collapsible" @onclick='() => ToggleSection("mdpi")'>
+                        DPI Stages@(Chevron)
+                    </div>
+                    <div class="section-body"><div class="section-inner">
+
+                    <div class="dpi-rows">
+                        @for (int i = 0; i < mouse.Settings.DpiStages.Length; i++)
+                        {
+                            var idx = i;
+                            var st = mouse.Settings.DpiStages[idx];
+                            <div class="dpi-row @(idx == mouse.Settings.ActiveDpiStage ? "active" : "")">
+                                <button type="button" class="dpi-radio" title="Make active"
+                                        @onclick="() => OnActivateStage(idx)"></button>
+                                <input type="range" min="0" max="@(DpiStepCount(mouse) - 1)"
+                                       value="@DpiSliderIndex(mouse, idx)"
+                                       style="--fill:@(Pct(DpiSliderIndex(mouse, idx), 0, Math.Max(1, DpiStepCount(mouse) - 1)))%"
+                                       @oninput="e => OnDpiDrag(idx, e)"
+                                       @onchange="e => OnDpiCommit(idx, e)" />
+                                <span class="dpi-num">@DpiLabelFor(idx, st.X)</span>
+                                <span class="dpi-dot-wrap" title="Stage colour — shown on the mouse LED">
+                                    <input type="color" value="@Hex(st.Color)" aria-label="Stage @(idx + 1) colour"
+                                           @onchange="e => OnDpiColorAsync(idx, e)" />
+                                </span>
+                            </div>
+                        }
+                    </div>
+                    <div class="hint">The active stage lights the mouse LED in its colour. Sliders quantise to the values the @mouse.MaxDpi sensor can encode.</div>
+
+                    </div></div>
+                </div>
+                <hr class="div" />
+
+                <div class="section @(Open("dlight") ? "" : "closed")">
+                    <div class="panel-title collapsible" @onclick='() => ToggleSection("dlight")'>
+                        DPI Light@(Chevron)
+                    </div>
+                    <div class="section-body"><div class="section-inner">
+
+                    <div class="field">
+                        <label>Mode</label>
+                        <div class="segmented">
+                            <button class="@(!FxOn ? "active" : "")" @onclick="() => OnDpiLightModeAsync(0)">Off</button>
+                            <button class="@(FxOn && FxMode == 1 ? "active" : "")" @onclick="() => OnDpiLightModeAsync(1)">Always On</button>
+                            <button class="@(FxOn && FxMode == 2 ? "active" : "")" @onclick="() => OnDpiLightModeAsync(2)">Breathing</button>
+                        </div>
+                    </div>
+
+                    <div class="field @(DpiLightDim("brightness") ? "field-disabled" : "")">
+                        <label>Brightness <span class="val">@FxLevel</span></label>
+                        <input type="range" min="1" max="10" value="@FxLevel"
+                               disabled="@DpiLightDim("brightness")"
+                               style="--fill:@(Pct(FxLevel, 1, 10))%"
+                               @oninput="OnFxLevelInput"
+                               @onchange="OnDpiLightBrightnessAsync" />
+                    </div>
+
+                    <div class="field @(DpiLightDim("speed") ? "field-disabled" : "")">
+                        <label>Speed <span class="val">@FxSpeed</span></label>
+                        <input type="range" min="1" max="5" value="@FxSpeed"
+                               disabled="@DpiLightDim("speed")"
+                               style="--fill:@(Pct(FxSpeed, 1, 5))%"
+                               @oninput="OnFxSpeedInput"
+                               @onchange="OnDpiLightSpeedAsync" />
+                        <div class="hint">Always On lights the LED at a steady level; Breathing fades it in and out. Both use the active stage's colour.</div>
+                    </div>
+
+                    </div></div>
+                </div>
+                <hr class="div" />
+
+                <div class="section @(Open("msensor") ? "" : "closed")">
+                    <div class="panel-title collapsible" @onclick='() => ToggleSection("msensor")'>
+                        Sensor@(Chevron)
+                    </div>
+                    <div class="section-body"><div class="section-inner">
+
+                    <div class="field">
+                        <label>Gear Count <span class="val">@mouse.Settings.DpiStageCount</span></label>
+                        <div class="segmented">
+                            @for (int n = 2; n <= mouse.MaxDpiStages; n++)
+                            {
+                                var cnt = n;
+                                <button class="@(mouse.Settings.DpiStageCount == cnt ? "active" : "")"
+                                        @onclick="() => Session.ApplyMaxDpiStagesAsync(cnt)">@cnt</button>
+                            }
+                        </div>
+                        <div class="hint">How many DPI stages the DPI button cycles through. Hidden stages keep their values when you bring the count back up.</div>
+                    </div>
+
+                    <div class="field">
+                        <label>Lift-Off Distance</label>
+                        <div class="segmented">
+                            @foreach (var (code, label) in LodOptions())
+                            {
+                                <button class="@(mouse.Settings.Lod == code ? "active" : "")"
+                                        @onclick="() => Session.ApplyLodAsync(code)">@label</button>
+                            }
+                        </div>
+                        <div class="hint">Max distance between mouse feet and pad before tracking stops.</div>
+                    </div>
+
+                    <div class="field">
+                        <label>Sensor Performance</label>
+                        <div class="segmented">
+                            <button class="@(mouse.Settings.SensorMode == 0 ? "active" : "")"
+                                    @onclick="() => Session.ApplySensorModeAsync(0)">LP</button>
+                            <button class="@(mouse.Settings.SensorMode == 1 ? "active" : "")"
+                                    @onclick="() => Session.ApplySensorModeAsync(1)">HP</button>
+                        </div>
+                        <div class="hint">LP saves battery; HP tracks at full speed. Wired operation above 1 kHz switches to its own mode automatically.</div>
+                    </div>
+
+                    <div class="field">
+                        <label>Tracking Corrections</label>
+                        <div class="mouse-toggles">
+                            <div class="switch-row">
+                                <button type="button" role="switch" aria-checked="@mouse.Settings.MotionSync"
+                                        class="switch @(mouse.Settings.MotionSync ? "on" : "")"
+                                        @onclick="() => Session.ApplyMotionSyncAsync(!mouse.Settings.MotionSync)"></button>
+                                <span>Motion sync</span>
+                            </div>
+                            <div class="switch-row">
+                                <button type="button" role="switch" aria-checked="@mouse.Settings.AngleSnap"
+                                        class="switch @(mouse.Settings.AngleSnap ? "on" : "")"
+                                        @onclick="() => Session.ApplyAngleSnapAsync(!mouse.Settings.AngleSnap)"></button>
+                                <span>Straight-line correction</span>
+                            </div>
+                            <div class="switch-row">
+                                <button type="button" role="switch" aria-checked="@mouse.Settings.Ripple"
+                                        class="switch @(mouse.Settings.Ripple ? "on" : "")"
+                                        @onclick="() => Session.ApplyRippleAsync(!mouse.Settings.Ripple)"></button>
+                                <span>Ripple correction</span>
+                            </div>
+                        </div>
+                        <div class="hint">Motion sync steadies the pointer in fast swipes; straight-line correction helps draw lines; ripple correction removes wavy jitter at speed.</div>
+                    </div>
+
+                    </div></div>
+                </div>
+                <hr class="div" />
+
+                <div class="section @(Open("madv") ? "" : "closed")">
+                    <div class="panel-title collapsible" @onclick='() => ToggleSection("madv")'>
+                        Advanced@(Chevron)
+                    </div>
+                    <div class="section-body"><div class="section-inner">
+
+                    <div class="field">
+                        <label>Key de-shake delay <span class="val">@mouse.Settings.DebounceMs ms</span></label>
+                        <input type="range" min="0" max="15" value="@Math.Clamp(mouse.Settings.DebounceMs, 0, 15)"
+                               style="--fill:@(Pct(Math.Clamp(mouse.Settings.DebounceMs, 0, 15), 0, 15))%"
+                               @onchange="e => Session.ApplyDebounceAsync(ClampInt(e, 0, 15) ?? 8)" />
+                        <div class="hint">Raising it steadies the switches; lowering it below the double-click threshold causes phantom doubles.</div>
+                    </div>
+
+                    <div class="field">
+                        <label>Mouse sleep time</label>
+                        <div class="segmented">
+                            @foreach (var (code, label) in MouseSleepOptions(mouse.Settings.SleepTime))
+                            {
+                                <button class="@(mouse.Settings.SleepTime == code ? "active" : "")"
+                                        @onclick="() => Session.ApplySleepTimeAsync(code)">@label</button>
+                            }
+                        </div>
+                        <div class="hint">Idle time before the mouse drops into low-power sleep.</div>
+                    </div>
+
+                    @if (mouse.Features.HasFlag(MouseFeatures.LongRange))
+                    {
+                        <div class="field">
+                            <label>Long Distance Mode</label>
+                            <div class="segmented">
+                                <button class="@(!(Session.MouseLongRange ?? false) ? "active" : "")"
+                                        @onclick="() => Session.ApplyLongRangeAsync(false)">Off</button>
+                                <button class="@(Session.MouseLongRange == true ? "active" : "")"
+                                        @onclick="() => Session.ApplyLongRangeAsync(true)">On</button>
+                            </div>
+                            <div class="hint">Stronger radio against interference at range — costs battery.</div>
+                        </div>
+                    }
+
+                    </div></div>
+                </div>
+                <hr class="div" />
+
+                @if (mouse.Features.HasFlag(MouseFeatures.Remap))
+                {
+                    <div class="section @(Open("mmap") ? "" : "closed")">
+                        <div class="panel-title collapsible" @onclick='() => ToggleSection("mmap")'>
+                            Button Remap@(Chevron)
+                        </div>
+                        <div class="section-body"><div class="section-inner">
+
+                        <div class="map-rows">
+                            @for (int i = 0; i < MapButtonNames.Length; i++)
+                            {
+                                var btn = i;
+                                var cur = CurrentMap(btn);
+                                var remapped = !IsDefaultMap(btn, cur);
+                                <button type="button" class="map-row @(remapped ? "remapped" : "")"
+                                        data-tip="@MouseTip(btn)"
+                                        @onclick="() => OnMouseButtonClicked(btn)">
+                                    <span class="map-name">@MapButtonNames[btn]</span>
+                                    <span class="map-target">@(remapped ? MapLabel(cur) : "default")</span>
+                                    @(Chevron)
+                                </button>
+                            }
+                        </div>
+                        <div class="hint">Mappings live on the mouse — they follow it between computers. Key-combination remaps are still on our roadmap; macro recordings live in the panel below.</div>
+
+                        </div></div>
+                    </div>
+                    <hr class="div" />
+
+                    @* One macro slot rides with each assignable button (flash
+                       768 + 384·button). The panel reads them on expand and the
+                       editor records/edits in place; saving also binds the
+                       button, so there is no separate assign step. *@
+                    <div class="section @(Open("mmacro") ? "" : "closed")">
+                        <div class="panel-title collapsible" @onclick="OnMacrosToggled">
+                            Macros@(Chevron)
+                        </div>
+                        <div class="section-body"><div class="section-inner">
+
+                        @if (Session.MouseMacros is null)
+                        {
+                            <button class="btn" disabled="@_macroBusy" @onclick="ScanMacrosAsync">
+                                @(_macroBusy ? "Scanning…" : "Scan macro slots on the mouse")
+                            </button>
+                            <div class="hint">Each assignable button carries its own recording — name, repeat mode and up to 70 steps — stored on the mouse itself.</div>
+                        }
+                        else
+                        {
+                            <div class="map-rows">
+                                @for (int i = 0; i < MapButtonNames.Length; i++)
+                                {
+                                    var btn = i;
+                                    var mac = btn < Session.MouseMacros.Count ? Session.MouseMacros[btn] : null;
+                                    var has = mac is { IsEmpty: false };
+                                    var bound = CurrentMap(btn).Type == MouseKeyType.Macro;
+                                    <button type="button" class="map-row @(has && bound ? "remapped" : "")"
+                                            @onclick="() => OpenMacroEditorAsync(btn)">
+                                        <span class="map-name">@MapButtonNames[btn]</span>
+                                        <span class="map-target">@(has
+                                            ? $"{(string.IsNullOrEmpty(mac!.Name) ? "unnamed" : mac.Name)} · {mac.Steps.Length} steps{(bound ? "" : " · unbound")}"
+                                            : "empty")</span>
+                                        @(Chevron)
+                                    </button>
+                                }
+                            </div>
+                            <div class="hint">Record with your keyboard, or insert mouse clicks. Saving writes the slot and assigns the button in one step.</div>
+                        }
+
+                        </div></div>
+                    </div>
+                    <hr class="div" />
+                }
+
+                @if (mouse.Features.HasFlag(MouseFeatures.DongleRgb) && Session.MouseDongleRgb is { } rgb)
+                {
+                    <div class="section @(Open("mrx") ? "" : "closed")">
+                        <div class="panel-title collapsible" @onclick='() => ToggleSection("mrx")'>
+                            Receiver LED@(Chevron)
+                        </div>
+                        <div class="section-body"><div class="section-inner">
+
+                        <div class="field">
+                            <label>Status indication</label>
+                            <div class="segmented">
+                                <button class="@(rgb.Mode == 1 ? "active" : "")" @onclick="() => Session.ApplyDongleRgbModeAsync(1)">Report rate</button>
+                                <button class="@(rgb.Mode == 2 ? "active" : "")" @onclick="() => Session.ApplyDongleRgbModeAsync(2)">Battery</button>
+                                <button class="@(rgb.Mode == 3 ? "active" : "")" @onclick="() => Session.ApplyDongleRgbModeAsync(3)">Warning only</button>
+                            </div>
+                            <div class="hint">
+                                @(rgb.Mode switch
+                                {
+                                    1 => "Red 125 Hz, blue 250, yellow 500, orange 1 k, purple 2 k, green 4 k, cyan 8 k.",
+                                    3 => "Dark until the mouse battery runs low, then flashing red.",
+                                    _ => "Green ≥75%, orange below that, red at ≤15%.",
+                                })
+                            </div>
+                        </div>
+
+                        </div></div>
+                    </div>
+                    <hr class="div" />
+                }
+
+                @if (mouse.Features.HasFlag(MouseFeatures.Profiles))
+                {
+                    <div class="section @(Open("mprof") ? "" : "closed")">
+                        <div class="panel-title collapsible" @onclick='() => ToggleSection("mprof")'>
+                            Profiles@(Chevron)
+                        </div>
+                        <div class="section-body"><div class="section-inner">
+
+                        <div class="field">
+                            <label>Configuration</label>
+                            <div class="segmented">
+                                @for (int p = 0; p < 4; p++)
+                                {
+                                    var prof = p;
+                                    <button class="@(Session.MouseProfile == prof ? "active" : "")"
+                                            @onclick="() => Session.SwitchProfileAsync(prof)">@(prof + 1)</button>
+                                }
+                            </div>
+                            <div class="hint">Every configuration keeps its own DPI, rate and mappings on the mouse.</div>
+                        </div>
+
+                        <div class="field">
+                            <button class="btn btn-danger" disabled="@_factoryBusy"
+                                    @onclick="OnFactoryResetAsync">
+                                @(_factoryBusy ? "Resetting…" : _confirmFactory ? "Really reset everything?" : "Restore factory settings")
+                            </button>
+                        </div>
+
+                        </div></div>
+                    </div>
+                }
+            }
+        }
+        else if (kb is not null)
         {
             @if (kb.Screen is not null)
             {
@@ -334,7 +848,7 @@
         }
         else
         {
-            <div class="hint">Connect a keyboard to see RGB and system controls.</div>
+            <div class="hint">Connect a keyboard or mouse to see its controls.</div>
         }
 
     </aside>
@@ -475,6 +989,177 @@
                     </button>
                 </div>
             }
+        </div>
+    </div>
+}
+
+@* ===================== Mouse button remap modal =====================
+   Same flow as the keyboard's: click a button on the preview (or a row in
+   the sidebar panel), pick an action, it lands in the mouse's flash.
+   Macros/combinations still come with their editors. *@
+@if (_showMouseMapModal && Session.Mouse is not null)
+{
+    <div class="modal-overlay" @onclick="CloseMouseMapModal">
+        <div class="modal modal-wide" @onclick:stopPropagation="true">
+            <div class="modal-header">
+                <h2>Remap Button</h2>
+                <button class="modal-close" @onclick="CloseMouseMapModal">✕</button>
+            </div>
+
+            <div class="remap-target">
+                <div class="key remap-cap"><span class="legend">@MapButtonNames[_mouseMapBtn]</span></div>
+                <span class="remap-arrow">→</span>
+                @if (CurrentMap(_mouseMapBtn) is var cur && !IsDefaultMap(_mouseMapBtn, cur))
+                {
+                    <div class="key remap-cap remap-to"><span class="legend">@MapLabel(cur)</span></div>
+                    <span>currently remapped — pick an action to change it</span>
+                }
+                else
+                {
+                    <div class="key remap-cap ghost"><span class="legend">default</span></div>
+                    <span>choose what this button does</span>
+                }
+            </div>
+
+            @if (!_mouseMapLockSub)
+            {
+                <input class="search-input" placeholder="Search actions…" @bind="_mouseMapSearch" @bind:event="oninput" />
+
+                <div class="function-list">
+                    @{ var acts = FilteredMouseActions(); }
+                    @if (!acts.Any())
+                    {
+                        <div class="empty">No matches.</div>
+                    }
+                    else
+                    {
+                        @foreach (var grp in acts.GroupBy(a => a.Group))
+                        {
+                            @if (grp.Key.Length > 0)
+                            {
+                                <div class="map-group">@grp.Key</div>
+                            }
+                            @foreach (var (group, label, fn) in grp)
+                            {
+                                <div class="list-item @(SameMap(cur, fn) ? "selected" : "")" @onclick="() => OnMouseActionPicked(fn)">
+                                    <span>@label</span>
+                                    <span class="code">@(fn.Type == MouseKeyType.DpiLock ? "pick dpi" : $"{fn.Type}/0x{fn.Param:x4}")</span>
+                                </div>
+                            }
+                        }
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="hint" style="margin-bottom:10px">
+                    DPI Lock sends this resolution while assigned, independent of the DPI stage cycling.
+                </div>
+                <div class="function-list map-values">
+                    @foreach (var v in DpiLockValues)
+                    {
+                        <div class="list-item @(cur.Type == MouseKeyType.DpiLock && cur.Param == v ? "selected" : "")"
+                             @onclick="() => OnMouseLockPicked(v)">
+                            <span>@v</span><span class="code">dpi</span>
+                        </div>
+                    }
+                </div>
+                <button class="btn" style="margin-top:12px" @onclick="() => _mouseMapLockSub = false">← Back</button>
+            }
+
+            <div class="modal-actions">
+                <button class="btn btn-danger" @onclick="ClearMouseMapAsync">
+                    ✕ Clear remap — restore @MapButtonNames[_mouseMapBtn] default
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@* ===================== Mouse macro editor modal =====================
+   Per-button recording. Steps are captured live from the keyboard (the
+   gap between events lands on the preceding step, exactly like the wire
+   format) or inserted as mouse-click pairs. Save writes the 384-byte
+   slot and binds the button (KeyFunction 6) in one operation. *@
+@if (_showMacroEditor)
+{
+    <div class="modal-overlay" @onclick="CloseMacroEditor">
+        <div class="modal modal-wide" @onclick:stopPropagation="true">
+            <div class="modal-header">
+                <h2>Macro — @MapButtonNames[_macroBtn]</h2>
+                <button class="modal-close" @onclick="CloseMacroEditor">✕</button>
+            </div>
+
+            <div class="field">
+                <label>Name</label>
+                <input class="search-input" maxlength="30" placeholder="Macro name (≤30 characters)"
+                       @bind="_macroName" @bind:event="oninput" disabled="@_macroRecording" />
+            </div>
+
+            <div class="field">
+                <label>Repeat</label>
+                <div class="segmented">
+                    @foreach (var (label, loop) in MacroLoops)
+                    {
+                        <button class="@(_macroLoop == loop ? "active" : "")" disabled="@_macroRecording"
+                                @onclick="() => _macroLoop = loop">@label</button>
+                    }
+                </div>
+                @if (_macroLoop == 0)
+                {
+                    <input class="search-input macro-count" type="number" min="1" max="250"
+                           @bind="_macroCount" disabled="@_macroRecording" />
+                }
+            </div>
+
+            <div class="field">
+                <label>Steps <span class="macro-steps-count">@(_macroSteps.Count)/@MouseMacroCodec.MaxSteps</span></label>
+                <div class="macro-steps @( _macroRecording ? "recording" : "")">
+                    @if (_macroSteps.Count == 0)
+                    {
+                        <div class="empty">@(_macroRecording ? "Recording — type on your keyboard…" : "No steps yet — record, or insert a mouse click below.")</div>
+                    }
+                    else
+                    {
+                        @for (int i = 0; i < _macroSteps.Count; i++)
+                        {
+                            var idx = i;
+                            var st = _macroSteps[idx];
+                            <div class="macro-step @(st.Press ? "" : "rel")">
+                                <span class="ms-i">@(idx + 1)</span>
+                                <span class="ms-kind">@(st.Press ? "press" : "release")</span>
+                                <span class="ms-key">@MouseMacroKeys.Label(st.KeyType, st.Value)</span>
+                                <span class="ms-d">gap after</span>
+                                <input class="ms-in" type="number" min="0" max="65535" value="@st.DelayAfterMs" disabled="@_macroRecording"
+                                       @onchange="e => SetMacroStepDelay(idx, Convert.ToInt32(e.Value ?? 0))" />
+                                <span class="ms-d">ms</span>
+                                <button class="ms-x" disabled="@_macroRecording" @onclick="() => RemoveMacroStep(idx)">✕</button>
+                            </div>
+                        }
+                    }
+                </div>
+            </div>
+
+            <div class="macro-insert">
+                <span>Insert:</span>
+                @foreach (var (label, bit) in MacroMouseKeys)
+                {
+                    <button class="btn" disabled="@(_macroRecording || _macroSteps.Count + 2 > MouseMacroCodec.MaxSteps)"
+                            @onclick="() => InsertMacroMouse(bit)">@label click</button>
+                }
+                <button class="btn" disabled="@(_macroRecording || _macroSteps.Count == 0)" @onclick="() => _macroSteps.Clear()">Clear steps</button>
+            </div>
+
+            <div class="modal-actions">
+                <button class="btn @(_macroRecording ? "btn-danger" : "")" @onclick="ToggleMacroRecordAsync">
+                    @(_macroRecording ? "■ Stop recording" : "● Record keystrokes")
+                </button>
+                <span style="flex:1"></span>
+                <button class="btn btn-danger" disabled="@(_macroBusy || _macroRecording)" @onclick="DeleteMacroAsync">Delete macro</button>
+                <button class="btn btn-primary" disabled="@(_macroBusy || _macroRecording || _macroSteps.Count == 0)" @onclick="SaveMacroAsync">
+                    @(_macroBusy ? "Saving…" : "Save & assign")
+                </button>
+            </div>
         </div>
     </div>
 }
