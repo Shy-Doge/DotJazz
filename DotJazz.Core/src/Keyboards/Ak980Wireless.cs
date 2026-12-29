@@ -30,7 +30,7 @@ public sealed class Ak980Wireless : AjazzKeyboard
     public override KeyboardFeatures Features =>
         KeyboardFeatures.Rgb | KeyboardFeatures.TimeSync |
         KeyboardFeatures.ResponseLevel | KeyboardFeatures.Battery |
-        KeyboardFeatures.KeyRemap;
+        KeyboardFeatures.KeyRemap | KeyboardFeatures.Macros;
 
     public override string Manufacturer => "AJAZZ";
     public override string Name         => "AK980 Pro (Wireless)";

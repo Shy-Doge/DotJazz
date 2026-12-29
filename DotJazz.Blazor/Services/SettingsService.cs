@@ -1,4 +1,5 @@
 using System.Text.Json;
+using DotJazz.Core.Utils;
 using Microsoft.JSInterop;
 
 namespace DotJazz.Blazor.Services;
@@ -27,6 +28,22 @@ public sealed class SettingsService
         public int ResponseLevel { get; set; } = 1;
         public int SleepTime { get; set; }
         public Dictionary<int, byte> Remaps { get; set; } = new();
+
+        /// <summary>Keyboard macro slots (index = slot 0..9, null = empty).
+        /// Names are display-only on the wire, so this list is the only
+        /// place they exist. Serialized shape of KeyboardMacro.</summary>
+        public List<KeyboardMacro?> Macros { get; set; } = new();
+
+        /// <summary>key_index -> macro trigger; see MacroBinds.</summary>
+        public Dictionary<int, MacroBindDto> MacroBinds { get; set; } = new();
+
+        public sealed class MacroBindDto
+        {
+            public int Slot { get; set; }
+            public int Play { get; set; }
+            public int Count { get; set; }
+        }
+
         public List<string> Collapsed { get; set; } = new();
 
         /// <summary>"dark" (default) or "light".</summary>

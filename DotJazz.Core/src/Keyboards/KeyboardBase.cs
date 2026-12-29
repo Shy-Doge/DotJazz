@@ -111,8 +111,17 @@ public abstract class AjazzKeyboard : IAjazzKeyboard
     public virtual Task SendCategorySystemAsync(ResponseLevel level, SleepTime sleep, CancellationToken ct = default)
         => SendCategoryAsync(Reports.CategoryCommand.BuildSystem(level, sleep), ct);
 
-    public virtual Task SendCategoryKeyRemapAsync(int lightIndex, byte modBits, byte targetCode, CancellationToken ct = default)
-        => SendCategoryAsync(Reports.CategoryCommand.BuildKeyRemap(lightIndex, modBits, targetCode), ct);
+    /// <summary>Per-key assignment record (keymap table entry) for one
+    /// light_index: type 02 key [mods, code] or 06 macro [slot, mode,
+    /// count] — see CategoryCommand.BuildKeyAssign.</summary>
+    public virtual Task SendCategoryKeyAssignAsync(int lightIndex, byte type, byte b5, byte b6, byte b7, CancellationToken ct = default)
+        => SendCategoryAsync(Reports.CategoryCommand.BuildKeyAssign(lightIndex, type, b5, b6, b7), ct);
+
+    /// <summary>One 28-byte chunk of the macro flash image (the whole
+    /// table is re-streamed on every change; dataBytes < 28 only on the
+    /// final chunk).</summary>
+    public virtual Task SendCategoryMacroChunkAsync(int chunkIndex, int dataBytes, byte[] data, CancellationToken ct = default)
+        => SendCategoryAsync(Reports.CategoryCommand.BuildMacroChunk(chunkIndex, dataBytes, data), ct);
 
     /// <summary>Global "save to flash" (category 0x0F): the driver sends it
     /// from its apply-all dispatch after a batch of settings pages, never

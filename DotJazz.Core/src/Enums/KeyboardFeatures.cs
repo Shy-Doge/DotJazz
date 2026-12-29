@@ -11,4 +11,5 @@ public enum KeyboardFeatures : long
     SleepTimer = 1 << 4,
     KeyRemap = 1 << 5,
     Battery = 1 << 6,
+    Macros = 1 << 7,
 }

@@ -187,7 +187,9 @@
                             }
                             else
                             {
-                                var remapped = key.KeyIndex.HasValue && Session.KeyRemaps.ContainsKey(key.KeyIndex.Value);
+                                var remapped = key.KeyIndex.HasValue &&
+                                    (Session.KeyRemaps.ContainsKey(key.KeyIndex.Value) ||
+                                     Session.KeyMacroBinds.ContainsKey(key.KeyIndex.Value));
                                 var isTall = key.Class?.Contains("h-2") == true;
                                 var fx = KeyFxStyle(row, c, r);
                                 @if (isTall)
@@ -871,12 +873,47 @@
                 </div></div>
             </div>
 
-            @if (kb.Features.HasFlag(KeyboardFeatures.KeyRemap) && Session.KeyRemaps.Count > 0)
+            @if (kb.Features.HasFlag(KeyboardFeatures.KeyRemap) && Session.KeyRemaps.Count + Session.KeyMacroBinds.Count > 0)
             {
                 <hr class="div" />
                 <div class="panel-title">Remaps</div>
-                <div class="hint">@Session.KeyRemaps.Count key(s) remapped.</div>
+                <div class="hint">@Session.KeyRemaps.Count key(s) remapped@(Session.KeyMacroBinds.Count > 0 ? $" · {Session.KeyMacroBinds.Count} bound to macro(s)" : "").</div>
                 <button class="btn" style="margin-top:10px" @onclick="ClearAllRemaps">Clear all remaps</button>
+            }
+
+            @if (kb.Features.HasFlag(KeyboardFeatures.Macros))
+            {
+                <hr class="div" />
+                <div class="section @(Open("kmacro") ? "" : "closed")">
+                    <div class="panel-title collapsible" @onclick='() => ToggleSection("kmacro")'>
+                        Macros@(Chevron)
+                    </div>
+                    <div class="section-body"><div class="section-inner">
+
+                    <div class="map-rows">
+                        @for (int i = 0; i < StudioSession.KeyboardMacroSlots; i++)
+                        {
+                            var slot = i;
+                            var m = Session.KeyboardMacros[slot];
+                            var bound = Session.KeyMacroBinds.Values.Count(b => b.Slot == slot) > 0;
+                            <button type="button" class="map-row @(m is not null && bound ? "remapped" : "")"
+                                    @onclick="() => OpenKbMacroEditor(slot)">
+                                <span class="map-name">M@(slot + 1)</span>
+                                <span class="map-target">@(m is not null
+                                    ? $"{(string.IsNullOrEmpty(m.Name) ? "unnamed" : m.Name)} · {m.Steps.Count} steps{(bound ? "" : " · unbound")}"
+                                    : "empty")</span>
+                                @(Chevron)
+                            </button>
+                        }
+                    </div>
+                    <div class="hint">
+                        Macros live in the keyboard's flash and follow the board between
+                        computers. To trigger one, click a key on the layout and pick
+                        <b>Run macro</b>.
+                    </div>
+
+                    </div></div>
+                </div>
             }
         }
         else
@@ -1004,25 +1041,73 @@
                 </div>
             }
 
-            <input class="search-input" placeholder="Search keys…" @bind="_remapSearch" @bind:event="oninput" />
+            @if (Session.Keyboard is { } kbm && kbm.Features.HasFlag(KeyboardFeatures.Macros))
+            {
+                <div class="segmented" style="margin-bottom:10px">
+                    <button class="@(!_remapMacroTab ? "active" : "")" @onclick="() => _remapMacroTab = false">Key</button>
+                    <button class="@(_remapMacroTab ? "active" : "")" @onclick="() => _remapMacroTab = true">Run macro</button>
+                </div>
+            }
 
-            <div class="function-list">
-                @{ var filtered = FilteredKeycodes().ToList(); }
-                @if (filtered.Count == 0)
-                {
-                    <div class="empty">No matches.</div>
-                }
-                else
-                {
-                    @foreach (var (name, code) in filtered)
+            @if (!_remapMacroTab)
+            {
+                <input class="search-input" placeholder="Search keys…" @bind="_remapSearch" @bind:event="oninput" />
+
+                <div class="function-list">
+                    @{ var filtered = FilteredKeycodes().ToList(); }
+                    @if (filtered.Count == 0)
                     {
-                        <div class="list-item" @onclick="() => OnKeycodeSelected(code)">
-                            <span>@name</span>
-                            <span class="code">0x@(code.ToString("X2"))</span>
+                        <div class="empty">No matches.</div>
+                    }
+                    else
+                    {
+                        @foreach (var (name, code) in filtered)
+                        {
+                            <div class="list-item" @onclick="() => OnKeycodeSelected(code)">
+                                <span>@name</span>
+                                <span class="code">0x@(code.ToString("X2"))</span>
+                            </div>
+                        }
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="field">
+                    <label>Play mode</label>
+                    <div class="segmented">
+                        @foreach (var (label, play) in MacroPlays)
+                        {
+                            <button class="@(_remapMacroPlay == play ? "active" : "")"
+                                    @onclick="() => _remapMacroPlay = play">@label</button>
+                        }
+                    </div>
+                    @if (_remapMacroPlay == MacroPlay.Repeat)
+                    {
+                        <input class="search-input macro-count" type="number" min="1" max="255" @bind="_remapMacroCount" />
+                        <div class="hint">Times per key press.</div>
+                    }
+                </div>
+                <div class="function-list">
+                    @{ var anyMacros = false; }
+                    @for (int i = 0; i < StudioSession.KeyboardMacroSlots; i++)
+                    {
+                        var slot = i;
+                        var m = Session.KeyboardMacros[slot];
+                        if (m is null) { continue; }
+                        anyMacros = true;
+                        <div class="list-item @(_remapMacroSel == slot ? "selected" : "")" @onclick="() => OnMacroBindSelectedAsync(slot)">
+                            <span>M@(slot + 1)@(m.Name.Length > 0 ? $" — {m.Name}" : "")</span>
+                            <span class="code">@m.Steps.Count steps</span>
                         </div>
                     }
-                }
-            </div>
+                    @if (!anyMacros)
+                    {
+                        <div class="empty">No macros defined yet — create one in the Macros panel.</div>
+                    }
+                </div>
+                <div class="hint">Picking a macro binds it to this key, replacing any keycode remap.</div>
+            }
 
             @if (CurrentRemapTargetName is not null)
             {
@@ -1202,6 +1287,89 @@
                 <button class="btn btn-primary" disabled="@(_macroBusy || _macroRecording || _macroSteps.Count == 0)" @onclick="SaveMacroAsync">
                     @(_macroBusy ? "Saving…" : "Save & assign")
                 </button>
+            </div>
+        </div>
+    </div>
+}
+
+@* ===================== Keyboard macro editor modal =====================
+   Slot editor for the AK980's flash macro table (100-slot directory, we
+   surface M1–M10). Steps are captured live with the mouse panel's
+   recorder or inserted as click pairs; the wire clamps pauses to 10 ms.
+   Play mode is NOT here — it lives on the key binding (remap modal,
+   "Run macro"). Saving re-streams the whole table: the firmware has no
+   incremental macro write. Names are labels kept in the browser; the
+   wire carries steps alone. *@
+@if (_showKbMacroEditor)
+{
+    <div class="modal-overlay" @onclick="CloseKbMacroEditor">
+        <div class="modal modal-wide" @onclick:stopPropagation="true">
+            <div class="modal-header">
+                <h2>Macro M@(_kbMacroSlot + 1)</h2>
+                <button class="modal-close" @onclick="CloseKbMacroEditor">✕</button>
+            </div>
+
+            <div class="field">
+                <label>Name</label>
+                <input class="search-input" maxlength="30" placeholder="Macro name (a label — not stored on the board)"
+                       @bind="_kbMacroName" @bind:event="oninput" disabled="@_kbMacroRecording" />
+            </div>
+
+            <div class="field">
+                <label>Steps <span class="macro-steps-count">@(_kbMacroSteps.Count)</span></label>
+                <div class="macro-steps @(_kbMacroRecording ? "recording" : "")">
+                    @if (_kbMacroSteps.Count == 0)
+                    {
+                        <div class="empty">@(_kbMacroRecording ? "Recording — type on your keyboard…" : "No steps yet — record, or insert a mouse click below.")</div>
+                    }
+                    else
+                    {
+                        @for (int i = 0; i < _kbMacroSteps.Count; i++)
+                        {
+                            var idx = i;
+                            var st = _kbMacroSteps[idx];
+                            <div class="macro-step @(st.Kind is MacroStepKind.KeyDown or MacroStepKind.MouseDown ? "" : "rel")">
+                                <span class="ms-i">@(idx + 1)</span>
+                                <span class="ms-kind">@(st.Kind is MacroStepKind.KeyDown or MacroStepKind.MouseDown ? "press" : "release")</span>
+                                <span class="ms-key">@KbStepLabel(st)</span>
+                                <span class="ms-d">gap after</span>
+                                <input class="ms-in" type="number" min="0" max="65535" value="@st.DelayMs" disabled="@_kbMacroRecording"
+                                       @onchange="e => SetKbMacroStepDelay(idx, Convert.ToInt32(e.Value ?? 0))" />
+                                <span class="ms-d">ms</span>
+                                <button class="ms-x" disabled="@_kbMacroRecording" @onclick="() => RemoveKbMacroStep(idx)">✕</button>
+                            </div>
+                        }
+                    }
+                </div>
+            </div>
+
+            <div class="macro-insert">
+                <span>Insert:</span>
+                @foreach (var (label, bit) in new (string, byte)[] { ("Left", 0x01), ("Right", 0x02), ("Middle", 0x04) })
+                {
+                    <button class="btn" disabled="@_kbMacroRecording"
+                            @onclick="() => InsertKbMacroMouse(bit)">@label click</button>
+                }
+                <button class="btn" disabled="@(_kbMacroRecording || _kbMacroSteps.Count == 0)" @onclick="() => _kbMacroSteps.Clear()">Clear steps</button>
+            </div>
+
+            <div class="modal-actions">
+                <button class="btn @(_kbMacroRecording ? "btn-danger" : "")" @onclick="ToggleKbMacroRecordAsync">
+                    @(_kbMacroRecording ? "■ Stop recording" : "● Record keystrokes")
+                </button>
+                <span style="flex:1"></span>
+                @if (Session.KeyboardMacros[_kbMacroSlot] is not null)
+                {
+                    <button class="btn btn-danger" disabled="@(_kbMacroBusy || _kbMacroRecording)" @onclick="DeleteKbMacroAsync">Delete macro</button>
+                }
+                <button class="btn btn-primary" disabled="@(_kbMacroBusy || _kbMacroRecording || _kbMacroSteps.Count == 0)" @onclick="SaveKbMacroAsync">
+                    @(_kbMacroBusy ? "Saving…" : "Save macro")
+                </button>
+            </div>
+            <div class="hint">
+                Saving is a flash write that re-streams every macro on the
+                keyboard. Bind the result to a key with the layout's remap
+                modal (<b>Run macro</b>).
             </div>
         </div>
     </div>

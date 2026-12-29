@@ -119,6 +119,13 @@ public partial class Home
         if (Enum.IsDefined((SleepTime)s.SleepTime)) Session.SleepTime = (SleepTime)s.SleepTime;
         Session.KeyRemaps.Clear();
         foreach (var (idx, code) in s.Remaps) Session.KeyRemaps[idx] = code;
+        for (int i = 0; i < StudioSession.KeyboardMacroSlots; i++)
+            Session.KeyboardMacros[i] = i < s.Macros.Count ? s.Macros[i] : null;
+        Session.KeyMacroBinds.Clear();
+        foreach (var (idx, b) in s.MacroBinds)
+            if (b.Slot is >= 0 and < StudioSession.KeyboardMacroSlots &&
+                Enum.IsDefined((MacroPlay)b.Play))
+                Session.KeyMacroBinds[idx] = (b.Slot, (MacroPlay)b.Play, Math.Clamp(b.Count, 1, 255));
         _collapsed.Clear();
         foreach (var id in s.Collapsed) _collapsed.Add(id);
         _light = s.Theme == "light";
@@ -152,6 +159,11 @@ public partial class Home
         ResponseLevel = (int)Session.ResponseLevel,
         SleepTime = (int)Session.SleepTime,
         Remaps = new(Session.KeyRemaps),
+        Macros = [.. Session.KeyboardMacros],
+        MacroBinds = Session.KeyMacroBinds.ToDictionary(
+            kv => kv.Key,
+            kv => new SettingsService.Snapshot.MacroBindDto
+            { Slot = kv.Value.Slot, Play = (int)kv.Value.Play, Count = kv.Value.Count }),
         Collapsed = _collapsed.ToList(),
         Theme = _light ? "light" : "dark",
     };
@@ -267,8 +279,10 @@ public partial class Home
             await Session.ApplyRgbAsync();
             // The keyboard forgets remaps on power cycle — re-push whatever
             // the browser had saved so the board matches the preview.
-            if (Session.KeyRemaps.Count > 0)
+            if (Session.KeyRemaps.Count > 0 || Session.KeyMacroBinds.Count > 0)
                 await Session.PushRemapsAsync();
+            if (Session.KeyboardMacros.Any(m => m is not null))
+                await Session.PushMacrosAsync();
         }
 
         // Macros are a lazy scan (five slot reads), but if the panel is already
@@ -781,6 +795,8 @@ public partial class Home
     {
         var name = string.IsNullOrEmpty(key.Label) ? "Space" : key.Label;
         if (key.KeyIndex is not int idx) return name;
+        if (Session.KeyMacroBinds.TryGetValue(idx, out var mb))
+            return $"{name} → {(Session.KeyboardMacros[mb.Slot] is { } m && m.Name.Length > 0 ? m.Name : $"M{mb.Slot + 1}")}";
         if (Session.KeyRemaps.TryGetValue(idx, out var code))
         {
             var target = HidKeycodes.All.FirstOrDefault(k => k.Code == code).Name
@@ -795,10 +811,20 @@ public partial class Home
         string.IsNullOrEmpty(key.Label) ? "Space" : key.Label;
 
     // Current remap target name for the modal's right-hand cap, or null.
-    private string? CurrentRemapTargetName =>
-        _remapTarget?.KeyIndex is int idx && Session.KeyRemaps.TryGetValue(idx, out var code)
-            ? HidKeycodes.All.FirstOrDefault(k => k.Code == code).Name ?? $"0x{code:x2}"
-            : null;
+    private string? CurrentRemapTargetName
+    {
+        get
+        {
+            if (_remapTarget?.KeyIndex is not int idx) return null;
+            if (Session.KeyMacroBinds.TryGetValue(idx, out var mb))
+                return Session.KeyboardMacros[mb.Slot] is { } m && m.Name.Length > 0
+                    ? $"M{mb.Slot + 1} · {m.Name}"
+                    : $"M{mb.Slot + 1}";
+            return Session.KeyRemaps.TryGetValue(idx, out var code)
+                ? HidKeycodes.All.FirstOrDefault(k => k.Code == code).Name ?? $"0x{code:x2}"
+                : null;
+        }
+    }
 
     // ---- Remap modal ----
     private void OnKeyClicked(KeyDef key)
@@ -807,6 +833,18 @@ public partial class Home
         if (!Session.IsConnected) return;
         _remapTarget = key;
         _remapSearch = "";
+        if (key.KeyIndex is int idx && Session.KeyMacroBinds.TryGetValue(idx, out var mb))
+        {
+            _remapMacroTab = true;
+            _remapMacroSel = mb.Slot;
+            _remapMacroPlay = mb.Play;
+            _remapMacroCount = Math.Max(1, mb.Count);
+        }
+        else
+        {
+            _remapMacroTab = false;
+            _remapMacroSel = null;
+        }
         _showRemapModal = true;
     }
 
@@ -838,6 +876,131 @@ public partial class Home
     {
         await Session.ClearAllRemapsAsync();
         ScheduleSave();
+    }
+
+    // ---- Macro binding inside the remap modal ----
+    // The keymap record for a macro is [06 slot mode count] — same table
+    // and frame as key remaps (wired 0x11 dump / radio 03 04), so binding
+    // rides the existing table push. Play mode is chosen here (per key),
+    // NOT in the macro editor: the board stores it in the key slot.
+
+    private bool _remapMacroTab;                  // keycodes (false) / macros (true)
+    private int? _remapMacroSel;                  // slot shown selected
+    private MacroPlay _remapMacroPlay = MacroPlay.Once;
+    private int _remapMacroCount = 1;
+
+    private static readonly (string Label, MacroPlay Play)[] MacroPlays =
+    [
+        ("Once", MacroPlay.Once),
+        ("Repeat", MacroPlay.Repeat),
+        ("Toggle", MacroPlay.Toggle),
+        ("While held", MacroPlay.WhileHeld),
+    ];
+
+    private async Task OnMacroBindSelectedAsync(int slot)
+    {
+        if (_remapTarget?.KeyIndex is int idx)
+            await Session.BindKeyToMacroAsync(idx, slot, _remapMacroPlay, _remapMacroCount);
+        _showRemapModal = false;
+        ScheduleSave();
+    }
+
+    // ---- Keyboard macros (AK980 flash table) ----
+    // Shadow editor: the board can't read macros back, so the slots live
+    // in the session (+ browser settings) and every save re-streams the
+    // whole table. Names are labels only — the wire carries steps alone.
+
+    private bool _showKbMacroEditor;
+    private int _kbMacroSlot;
+    private string _kbMacroName = "";
+    private List<KeyboardMacroStep> _kbMacroSteps = [];
+    private bool _kbMacroRecording;
+    private bool _kbMacroBusy;
+
+    private void OpenKbMacroEditor(int slot)
+    {
+        _kbMacroSlot = slot;
+        var m = Session.KeyboardMacros[slot];
+        _kbMacroName = m?.Name ?? "";
+        _kbMacroSteps = m is not null ? [.. m.Steps] : [];
+        _showKbMacroEditor = true;
+    }
+
+    private void CloseKbMacroEditor()
+    {
+        _showKbMacroEditor = false;
+        if (_kbMacroRecording) _ = StopKbMacroRecordAsync();
+    }
+
+    private async Task ToggleKbMacroRecordAsync()
+    {
+        if (!_kbMacroRecording)
+        {
+            await JS.InvokeVoidAsync("DotJazzMacroRec.start");
+            _kbMacroRecording = true;
+        }
+        else await StopKbMacroRecordAsync();
+    }
+
+    // The recorder emits the mouse wire model: KeyType 0 = modifier BIT
+    // (1…128), 1 = HID usage, 7 = app menu (unreplayable). Keyboard macro
+    // steps are plain HID codes, so modifier bits become E0–E7.
+    private async Task StopKbMacroRecordAsync()
+    {
+        var steps = await JS.InvokeAsync<List<MouseMacroStep>>("DotJazzMacroRec.stop");
+        _kbMacroRecording = false;
+        foreach (var s in steps)
+        {
+            if (s.KeyType == 7) continue;
+            var code = s.KeyType == 0
+                ? (byte)(0xE0 + System.Numerics.BitOperations.TrailingZeroCount(s.Value))
+                : (byte)s.Value;
+            _kbMacroSteps.Add(new KeyboardMacroStep(
+                s.Press ? MacroStepKind.KeyDown : MacroStepKind.KeyUp, code, s.DelayAfterMs));
+        }
+    }
+
+    private void InsertKbMacroMouse(byte bit)
+    {
+        _kbMacroSteps.Add(new KeyboardMacroStep(MacroStepKind.MouseDown, bit, 0));
+        _kbMacroSteps.Add(new KeyboardMacroStep(MacroStepKind.MouseUp, bit, 0));
+    }
+
+    private void RemoveKbMacroStep(int idx)
+    {
+        if (idx >= 0 && idx < _kbMacroSteps.Count) _kbMacroSteps.RemoveAt(idx);
+    }
+
+    private void SetKbMacroStepDelay(int idx, int ms)
+    {
+        if (idx >= 0 && idx < _kbMacroSteps.Count)
+            _kbMacroSteps[idx] = _kbMacroSteps[idx] with { DelayMs = (ushort)Math.Clamp(ms, 0, 65535) };
+    }
+
+    private static string KbStepLabel(KeyboardMacroStep s) => s.IsMouse
+        ? s.Code switch
+        {
+            0x01 => "L Button", 0x02 => "R Button", 0x04 => "M Button",
+            _ => $"Mouse 0x{s.Code:x}",
+        }
+        : HidKeycodes.All.FirstOrDefault(k => k.Code == s.Code).Name ?? $"0x{s.Code:x2}";
+
+    private async Task SaveKbMacroAsync()
+    {
+        if (_kbMacroBusy || _kbMacroRecording || _kbMacroSteps.Count == 0) return;
+        _kbMacroBusy = true;
+        var ok = await Session.SetKeyboardMacroAsync(_kbMacroSlot, _kbMacroName.Trim(), _kbMacroSteps);
+        _kbMacroBusy = false;
+        if (ok) { _showKbMacroEditor = false; ScheduleSave(); }
+    }
+
+    private async Task DeleteKbMacroAsync()
+    {
+        if (_kbMacroBusy || _kbMacroRecording) return;
+        _kbMacroBusy = true;
+        var ok = await Session.ClearKeyboardMacroAsync(_kbMacroSlot);
+        _kbMacroBusy = false;
+        if (ok) { _showKbMacroEditor = false; ScheduleSave(); }
     }
 
     // ---- Clock sync ----
