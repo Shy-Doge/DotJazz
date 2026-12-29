@@ -3,6 +3,7 @@ using DotJazz.Core.Keyboards;
 using DotJazz.Core.Mice;
 using DotJazz.Core.Protocols;
 using DotJazz.Core.Utils;
+using DotJazz.Blazor.Models;
 using DotJazz.WebHid;
 
 namespace DotJazz.Blazor.Services;
@@ -44,6 +45,10 @@ public sealed class StudioSession : IAsyncDisposable
     public RgbConfig Rgb { get; } = new() { Brightness = Brightness.Full };
     public ResponseLevel ResponseLevel { get; set; } = ResponseLevel.Level1;
     public SleepTime SleepTime { get; set; } = SleepTime.OneMinute;
+
+    /// <summary>Battery percent (1..100) for wireless keyboards that report
+    /// it; null until the first successful read (and after disconnect).</summary>
+    public int? KeyboardBattery { get; private set; }
 
     /// <summary>key_index (1-123, per rgb-keyboard.xml) -> HID keycode.</summary>
     public Dictionary<int, byte> KeyRemaps { get; } = new();
@@ -158,6 +163,11 @@ public sealed class StudioSession : IAsyncDisposable
             if (mouse is not null)
             {
                 await ReadMouseStateAsync();
+                StartNotifyPump();
+            }
+            else if (keyboard is not null && keyboard.Features.HasFlag(KeyboardFeatures.Battery))
+            {
+                // Keyboard side's only background read is the 15 s battery poll.
                 StartNotifyPump();
             }
 
@@ -444,6 +454,7 @@ public sealed class StudioSession : IAsyncDisposable
         {
             try { await Keyboard.DisposeAsync(); } catch { }
             Keyboard = null;
+            KeyboardBattery = null;
         }
         if (Mouse is not null)
         {
@@ -475,70 +486,106 @@ public sealed class StudioSession : IAsyncDisposable
         {
             var lastDpiPoll = DateTime.MinValue;
             var lastBatteryPoll = DateTime.MinValue;
+            var lastKbBattery = DateTime.MinValue;
             while (!cts.IsCancellationRequested)
             {
                 var mouse = Mouse;
-                if (mouse is null) return;   // disconnected
-
-                byte[]? report = null;
-                try
-                {
-                    await _commandLock.WaitAsync(cts.Token);
-                    try { report = await mouse.TryReadNotificationAsync(cts.Token); }
-                    finally { _commandLock.Release(); }
-                }
-                catch { return; }            // stream gone / cancelled
+                var keyboard = Keyboard;
+                if (mouse is null && keyboard is null) return;   // disconnected
 
                 var changed = false;
-                try
+
+                if (mouse is not null)
                 {
-                    if (report is not null && report[0] == (byte)ControlHubProtocol.Cmd.StatusChanged)
+                    byte[]? report = null;
+                    try
                     {
-                        Console.WriteLine($"[StudioSession] StatusChanged mask b5={report[5]:X2} b6={report[6]:X2}");
-                        changed = await ApplyStatusMaskAsync(mouse, report[5], report[6], cts.Token);
-                    }
-
-                    // Fallback for firmwares that never push (or dropped the
-                    // report while the tab was reconnecting): one 2-byte flash
-                    // field read is a single 16-byte packet — cheap at 1.5 s.
-                    var now = DateTime.UtcNow;
-                    if (!changed && now - lastDpiPoll > TimeSpan.FromMilliseconds(1500))
-                    {
-                        lastDpiPoll = now;
                         await _commandLock.WaitAsync(cts.Token);
-                        try
-                        {
-                            var prev = mouse.Settings?.ActiveDpiStage ?? -1;
-                            if (!await mouse.RefreshActiveDpiAsync(cts.Token))
-                            {
-                                // Device not answering (asleep?) — back off.
-                                lastDpiPoll = now + TimeSpan.FromSeconds(3);
-                            }
-                            else if (mouse.Settings is not null &&
-                                     mouse.Settings.ActiveDpiStage != prev)
-                                changed = true;
-                        }
+                        try { report = await mouse.TryReadNotificationAsync(cts.Token); }
                         finally { _commandLock.Release(); }
                     }
+                    catch { return; }        // stream gone / cancelled
 
-                    if (mouse.Features.HasFlag(MouseFeatures.Battery) &&
-                        now - lastBatteryPoll > TimeSpan.FromSeconds(30))
+                    try
                     {
-                        lastBatteryPoll = now;
-                        await _commandLock.WaitAsync(cts.Token);
-                        try
+                        if (report is not null && report[0] == (byte)ControlHubProtocol.Cmd.StatusChanged)
                         {
-                            var batt = await mouse.ReadBatteryAsync(cts.Token);
-                            if (batt is not null && batt.ToString() != MouseBattery?.ToString())
-                            {
-                                MouseBattery = batt;
-                                changed = true;
-                            }
+                            Console.WriteLine($"[StudioSession] StatusChanged mask b5={report[5]:X2} b6={report[6]:X2}");
+                            changed = await ApplyStatusMaskAsync(mouse, report[5], report[6], cts.Token);
                         }
-                        finally { _commandLock.Release(); }
+
+                        // Fallback for firmwares that never push (or dropped the
+                        // report while the tab was reconnecting): one 2-byte flash
+                        // field read is a single 16-byte packet — cheap at 1.5 s.
+                        var now = DateTime.UtcNow;
+                        if (!changed && now - lastDpiPoll > TimeSpan.FromMilliseconds(1500))
+                        {
+                            lastDpiPoll = now;
+                            await _commandLock.WaitAsync(cts.Token);
+                            try
+                            {
+                                var prev = mouse.Settings?.ActiveDpiStage ?? -1;
+                                if (!await mouse.RefreshActiveDpiAsync(cts.Token))
+                                {
+                                    // Device not answering (asleep?) — back off.
+                                    lastDpiPoll = now + TimeSpan.FromSeconds(3);
+                                }
+                                else if (mouse.Settings is not null &&
+                                         mouse.Settings.ActiveDpiStage != prev)
+                                    changed = true;
+                            }
+                            finally { _commandLock.Release(); }
+                        }
+
+                        if (mouse.Features.HasFlag(MouseFeatures.Battery) &&
+                            now - lastBatteryPoll > TimeSpan.FromSeconds(30))
+                        {
+                            lastBatteryPoll = now;
+                            await _commandLock.WaitAsync(cts.Token);
+                            try
+                            {
+                                var batt = await mouse.ReadBatteryAsync(cts.Token);
+                                if (batt is not null && batt.ToString() != MouseBattery?.ToString())
+                                {
+                                    MouseBattery = batt;
+                                    changed = true;
+                                }
+                            }
+                            finally { _commandLock.Release(); }
+                        }
                     }
+                    catch { }
                 }
-                catch { }
+                else
+                {
+                    // Keyboard-only pump: nothing to await — 1 s ticks.
+                    try { await Task.Delay(1000, cts.Token); } catch { return; }
+                }
+
+                // Wireless keyboard battery: the vendor polls roughly every
+                // 15 s (FUN_004358c0). A null answer (sleeping board) keeps
+                // the last known level rather than blanking the bar.
+                if (keyboard is not null && keyboard.Features.HasFlag(KeyboardFeatures.Battery) &&
+                    DateTime.UtcNow - lastKbBattery > TimeSpan.FromSeconds(15))
+                {
+                    lastKbBattery = DateTime.UtcNow;
+                    try
+                    {
+                        await _commandLock.WaitAsync(cts.Token);
+                        try
+                        {
+                            var pct = await keyboard.ReadBatteryAsync(cts.Token);
+                            if (pct is not null && pct != KeyboardBattery)
+                            {
+                                KeyboardBattery = pct;
+                                changed = true;
+                            }
+                        }
+                        finally { _commandLock.Release(); }
+                    }
+                    catch { }
+                }
+
                 if (changed) NotifyChanged();
             }
         });
@@ -625,12 +672,17 @@ public sealed class StudioSession : IAsyncDisposable
     {
         if (Keyboard is null || !Keyboard.Features.HasFlag(KeyboardFeatures.KeyRemap)) return;
 
+        List<(int KeyIndex, byte OwnCode)>? cleared = null;
         if (hidCode is null)
-            KeyRemaps.Remove(keyIndex);
+        {
+            if (KeyRemaps.Remove(keyIndex) &&
+                KeyboardLayout.HidCodeFor(keyIndex) is byte own)
+                cleared = [(keyIndex, own)];
+        }
         else
             KeyRemaps[keyIndex] = hidCode.Value;
 
-        await PushRemapsAsync();
+        await PushRemapsAsync(cleared);
     }
 
     /// <summary>
@@ -638,7 +690,7 @@ public sealed class StudioSession : IAsyncDisposable
     /// after connecting to restore remaps persisted in the browser (the
     /// keyboard forgets them on power cycle).
     /// </summary>
-    public async Task PushRemapsAsync()
+    public async Task PushRemapsAsync(IReadOnlyCollection<(int KeyIndex, byte OwnCode)>? cleared = null)
     {
         if (Keyboard is null || !Keyboard.Features.HasFlag(KeyboardFeatures.KeyRemap)) return;
         try
@@ -648,7 +700,7 @@ public sealed class StudioSession : IAsyncDisposable
                 table.Set(idx, code);
 
             await _commandLock.WaitAsync();
-            try { await KeyboardCommands.For(Keyboard).SendKeyRemapAsync(table); }
+            try { await KeyboardCommands.For(Keyboard).SendKeyRemapAsync(table, cleared); }
             finally { _commandLock.Release(); }
             LastError = null;
         }
@@ -659,11 +711,18 @@ public sealed class StudioSession : IAsyncDisposable
     public async Task ClearAllRemapsAsync()
     {
         if (Keyboard is null) return;
+        // The radio updates keys one at a time and restores a key by
+        // re-assigning it to its own hid code, so clearing must name them.
+        var cleared = KeyRemaps.Keys
+            .Select(k => (k, KeyboardLayout.HidCodeFor(k)))
+            .Where(x => x.Item2 is not null)
+            .Select(x => (x.k, x.Item2!.Value))
+            .ToList();
         KeyRemaps.Clear();
         try
         {
             await _commandLock.WaitAsync();
-            try { await KeyboardCommands.For(Keyboard).SendKeyRemapAsync(new KeyRemapTable()); }
+            try { await KeyboardCommands.For(Keyboard).SendKeyRemapAsync(new KeyRemapTable(), cleared); }
             finally { _commandLock.Release(); }
             LastError = null;
         }

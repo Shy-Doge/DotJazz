@@ -18,6 +18,17 @@ public sealed class KeyboardCommands
         if (!_keyboard.Features.HasFlag(KeyboardFeatures.Rgb))
             throw new NotSupportedException($"No RGB implementation for {_keyboard.Kind.Type.Name}");
 
+        // On the 2.4 G dongle every setting rides the vendor category
+        // protocol instead — one echo-synchronized frame, exactly what the
+        // driver's per-page pushers send. (The driver's bare 0F "save"
+        // frame belongs to a separate global-apply dispatch, not to these
+        // actions; sending it per-action reboots the board.)
+        if (_keyboard.UseCategoryProtocol)
+        {
+            await _keyboard.SendCategoryRgbAsync(rgb, ct);
+            return;
+        }
+
         if (_keyboard.CommunicationFormat == CommunicationFormat.Direct)
         {
             await _keyboard.WriteAsync(RgbCommand.BuildDirectPayload(rgb), ct);
@@ -33,6 +44,12 @@ public sealed class KeyboardCommands
     {
         if (!_keyboard.Features.HasFlag(KeyboardFeatures.ResponseLevel))
             throw new NotSupportedException($"No ResponseLevel implementation for {_keyboard.Kind.Type.Name}");
+
+        if (_keyboard.UseCategoryProtocol)
+        {
+            await _keyboard.SendCategorySystemAsync(level, sleep, ct);
+            return;
+        }
 
         // Sleep and ResponseLevel share command 0x17 and the same payload register,
         // so they're always sent together in one packet — see ResponseLevelCommand.
@@ -50,15 +67,38 @@ public sealed class KeyboardCommands
         if (!_keyboard.Features.HasFlag(KeyboardFeatures.TimeSync))
             throw new NotSupportedException($"Time sync not supported for {_keyboard.Kind.Type.Name}");
 
+        if (_keyboard.UseCategoryProtocol)
+        {
+            await _keyboard.SendCategoryTimeSyncAsync(localTime, ct);
+            return;
+        }
+
         await using var proto = await StandardProtocol.BeginAsync(_keyboard, ct);
         await proto.CmdAsync(TimeSyncCommand.PreHeader, byte9: 0x01, ct: ct);
         await proto.WriteAsync(TimeSyncCommand.BuildPayload(localTime), ct);
     }
 
     public async Task SendKeyRemapAsync(KeyRemapTable table, CancellationToken ct = default)
+        => await SendKeyRemapAsync(table, null, ct);
+
+    /// <param name="cleared">Keys restored to default since the last push,
+    /// with each key's OWN hid code (the radio restores by re-assigning the
+    /// key to itself). Ignored on the wired full-table dump, where the
+    /// table says everything.</param>
+    public async Task SendKeyRemapAsync(KeyRemapTable table,
+        IReadOnlyCollection<(int KeyIndex, byte OwnCode)>? cleared, CancellationToken ct = default)
     {
         if (!_keyboard.Features.HasFlag(KeyboardFeatures.KeyRemap))
             throw new NotSupportedException($"No KeyRemap implementation for {_keyboard.Kind.Type.Name}");
+
+        if (_keyboard.UseCategoryProtocol)
+        {
+            foreach (var (keyIndex, code) in table.Remapped())
+                await _keyboard.SendCategoryKeyRemapAsync(keyIndex, 0, code, ct);
+            foreach (var (keyIndex, ownCode) in cleared ?? Array.Empty<(int, byte)>())
+                await _keyboard.SendCategoryKeyRemapAsync(keyIndex, 0, ownCode, ct);
+            return;
+        }
 
         await using var proto = await StandardProtocol.BeginAsync(_keyboard, ct);
         await proto.CmdAsync(RemapKeyCommand.CmdByte, byte9: RemapKeyCommand.CmdByte9, ct: ct);

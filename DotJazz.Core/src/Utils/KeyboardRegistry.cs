@@ -39,7 +39,7 @@ public static class KeyboardRegistry
                 dummy.ProductId,
                 dummy.UsagePage,
                 s => (AjazzKeyboard)ctor.Invoke([s]),
-                ProductNameContains: dummy.Name
+                ProductNameContains: dummy.ProductNameMatch ?? dummy.Name
             ));
         }
     }

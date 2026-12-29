@@ -10,4 +10,5 @@ public enum KeyboardFeatures : long
     ResponseLevel = 1 << 3,
     SleepTimer = 1 << 4,
     KeyRemap = 1 << 5,
+    Battery = 1 << 6,
 }

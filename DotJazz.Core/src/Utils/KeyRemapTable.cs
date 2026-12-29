@@ -64,6 +64,17 @@ public sealed class KeyRemapTable
     /// <summary>Clear all remaps, restoring every key to its default.</summary>
     public void Clear() => Array.Clear(_table, 0, TableBytes);
 
+    /// <summary>All non-default slots, as (key_index, HID keycode).</summary>
+    public IEnumerable<(int KeyIndex, byte Code)> Remapped()
+    {
+        for (int i = 1; i < SlotCount; i++)
+        {
+            byte code = _table[i * SlotBytes + 2];
+            if (code != 0)
+                yield return (i, code);
+        }
+    }
+
     /// <summary>
     /// Build the 8 × 64-byte data packets that represent the current remap
     /// table, ready to be sent over HID.

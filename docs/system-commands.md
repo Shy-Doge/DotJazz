@@ -65,3 +65,81 @@ rest    = 0x00
 
 Local time is sent as-is (no timezone field) — the keyboard takes the wall
 clock of whatever machine sends it.
+
+## Battery level (power command `0x20`, sub `0x01`) — AK980 Pro wireless
+
+Reversed with Ghidra from the vendor Windows app (`DeviceDriver.exe`
+FUN_004358c0 + the generic transaction helper FUN_0044f5f0). Unlike effect
+writes this is a standalone request/reply — no `0x18` session, no `SAVE`.
+
+Request (65-byte buffer, same framing as all keyboard traffic):
+
+```
+buf[1]  = 0x20          (power category)
+buf[2]  = 0x01          (battery sub-command)
+buf[32] = checksum      (plain byte sum of the whole request)
+rest    = 0x00
+```
+
+The vendor's transaction helper then waits for a reply whose first three
+bytes echo `request[1..3]` (20 retries, 10 ms apart) and copies it back:
+
+```
+reply[0] = 0x20
+reply[1] = 0x01
+reply[2] = 0x00
+reply[3] = battery percent 1..100   (0 = no data; vendor clamps >100 to 100)
+```
+
+Semantics the vendor app applies, mirrored in `Ak980Wireless.ReadBatteryAsync`:
+
+* Only polled in 2.4 G mode — wired the board charges and the byte is
+  meaningless (vendor gates on the connection mode, FUN_004358c0 prologue).
+* Polled once on connect and then at most every 15 s (GetTickCount gate).
+* UI shows `min(percent, 100)`; a missing/zero reply keeps the previous icon.
+
+Note: the byte-sum checksum at `buf[32]` is added by the vendor helper to
+**every** request, not just this one; the firmware has never required it in
+our captures, but it is included for fidelity.
+
+## 2.4 G "category" protocol — AK980 Pro wireless
+
+On the radio the AK980 speaks a **different command family** than on the
+cable: the `04 18` StandardProtocol session (START/SAVE/FINISH) is answered
+by the dongle itself and never reaches the keyboard. All settings travel as
+short "category" frames — every one built by the vendor app through a
+single transaction helper (FUN_0044f5f0):
+
+* frame = `[00 reportID] [category] [sub] [payload…]`, zero-filled;
+  a plain byte sum of the request is stamped at `buf[32]`, and only the
+  first 33 bytes go on the wire (the checksum is the last byte).
+* the helper writes **once**, then reads 33-byte reports until the
+  firmware echoes `reply[0..2] == request[1..3]` (20 × 10 ms). The next
+  command is never sent before this echo; unsynchronized bursts reset the
+  board to factory. Writes are additionally paced by the delay from the
+  vendor's config.xml (35–36 ms).
+* frames `05 01`, `05 10`, `07 10` and `0C 10` carry the magic
+  `AA 55` at bytes 18/19; `0F`, `03 04` and `20 01` do not.
+* traffic flows on the dongle's **33-byte** vendor interface (MI_03).
+  The 64-byte second FF60 node is dongle-local: it answers every write
+  with a canned `0f 01 01 11`. `Ak980Wireless.OpenAuxStreamAsync` picks
+  the right node by probing the OUT payload limit.
+
+Known frame set (`CategoryCommand`):
+
+```
+05 10  RGB apply: 4=effect code (1..19, 20=LED off), 5..7=color,
+       12=colorful, 13=brightness, 14=speed (0=slowest), 15=direction
+07 10  system:    9=fn switch, 10=sleep time, 12=key response time
+0C 10  time sync: 7=year-2000, 8=month, 9=day, 10=h, 11=m, 12=s, 14=weekday
+03 04  per-key remap: 3=light_index, 4=02 (key type), 5=modifier bits,
+       6=target HID code — restore default = assign the key its own code
+       (modifier targets: bit in byte 5, byte 6 = 0; the Fn tab uses 0d 04)
+0F     global save/commit (vendor sends it only from its apply-all
+       dispatch — per-action sends reset the board)
+20 01  battery (see above)
+```
+
+Chunked senders observed for other pages: `10 1C ×21` per-key color table,
+`09 1C` macro table, `14 1C` GIF pages — all with `10/12/14 10`
+terminators and `Sleep(2)` between chunks.

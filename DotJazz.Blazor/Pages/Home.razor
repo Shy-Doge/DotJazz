@@ -695,6 +695,31 @@
         }
         else if (kb is not null)
         {
+            @if (kb.Features.HasFlag(KeyboardFeatures.Battery))
+            {
+                <div class="section @(Open("kbdevice") ? "" : "closed")">
+                    <div class="panel-title collapsible" @onclick='() => ToggleSection("kbdevice")'>
+                        Device@(Chevron)
+                    </div>
+                    <div class="section-body"><div class="section-inner">
+                        @if (Session.KeyboardBattery is int pct)
+                        {
+                            <div class="field">
+                                <label>Battery <span class="val">@pct%</span></label>
+                                <div class="batt-track"><div class="batt-fill @(pct <= 15 ? "low" : "")"
+                                     style="width:@pct%"></div></div>
+                            </div>
+                            <div class="hint">Polled over the 2.4 G link every 15 s — wired, the board charges and doesn't report a level.</div>
+                        }
+                        else
+                        {
+                            <div class="hint">Waiting for the keyboard's battery report — it only answers on its 2.4 G receiver.</div>
+                        }
+                    </div></div>
+                </div>
+                <hr class="div" />
+            }
+
             @if (kb.Screen is not null)
             {
                 <div class="section @(Open("screen") ? "" : "closed")">
@@ -703,9 +728,15 @@
                     </div>
                     <div class="section-body"><div class="section-inner">
                         <div class="screen-actions">
-                            <button class="gif-upload-btn" @onclick="OpenGifModal">
-                                <span>🖼</span><span>Upload Image</span>
-                            </button>
+                            @* GifUpload is per-connection: the AK980 takes images
+                               on the cable, but the radio's 33-byte frames can't
+                               carry them (the vendor app hides it too). *@
+                            @if (kb.Features.HasFlag(KeyboardFeatures.GifUpload))
+                            {
+                                <button class="gif-upload-btn" @onclick="OpenGifModal">
+                                    <span>🖼</span><span>Upload Image</span>
+                                </button>
+                            }
                             @if (kb.Features.HasFlag(KeyboardFeatures.TimeSync))
                             {
                                 <button class="btn sync-clock-btn" disabled="@_syncingClock" @onclick="OnSyncClockClick">
@@ -713,7 +744,9 @@
                                 </button>
                             }
                         </div>
-                        <div class="hint">@kb.Screen.Width×@kb.Screen.Height, up to @kb.Screen.MaxGifFrames frames · Sync Clock sends your computer's time.</div>
+                        <div class="hint">@(kb.Features.HasFlag(KeyboardFeatures.GifUpload)
+                            ? $"{kb.Screen.Width}×{kb.Screen.Height}, up to {kb.Screen.MaxGifFrames} frames · "
+                            : "")Sync Clock sends your computer's time.</div>
                     </div></div>
                 </div>
                 <hr class="div" />

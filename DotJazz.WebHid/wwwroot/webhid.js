@@ -2,7 +2,7 @@
 // via IJSObjectReference. One wrapper instance is created per device and its
 // JS-side object reference is handed back to .NET (Blazor keeps it alive on
 // the JS side and lets C# call methods on it directly).
-function wrapDevice(device) {
+function wrapDevice(device, ordinal = 0) {
     // Input reports arrive as events, but ReadAsync (which has no native
     // WebHID equivalent) subscribes only AFTER the paired write completes —
     // and devices like the ControlHub mice answer within a few ms, often
@@ -12,6 +12,12 @@ function wrapDevice(device) {
     // times out even though the device answered perfectly.
     let pendingResolvers = [];
     const reportQueue = [];
+    // Largest payload (report ID excluded) this device's interrupt-OUT
+    // endpoint accepts. 0 = unknown; learned lazily — Chrome (checked on
+    // 159) exposes no maxOutputReportSize, but a too-large sendReport fails
+    // with NotAllowedError without touching the wire, so the first failed
+    // write teaches us the real limit (see sendReport/probeMaxOutput).
+    let maxPayload = 0;
 
     device.addEventListener('inputreport', (event) => {
         // Native HID reads include the report ID as byte 0; WebHID hands the
@@ -55,8 +61,16 @@ function wrapDevice(device) {
                     ?? device.collections?.[0]?.usagePage
                     ?? 0,
                 productName: device.productName,
-                // WebHID has no concept of a device path; opened === identity here.
-                devicePath: `${device.vendorId}:${device.productId}:${device.productName}`,
+                // WebHID has no device paths — synthesize one. The ordinal is
+                // the device's index in the enumeration that produced it: a
+                // multi-interface dongle (AK980 2.4G) exposes several nodes
+                // with IDENTICAL vid/pid/name/usage metadata, and without a
+                // discriminator Core cannot tell "the other interface" from
+                // "myself". Ordinals are stable within a session; if a
+                // reconnect reorders them the worst case is a redundant
+                // probe, which Core handles (see Ak980Wireless.OpenAuxStreamAsync).
+                devicePath: `${device.vendorId}:${device.productId}:${device.productName}#${ordinal}`,
+                maxOutputPayload: maxPayload,
             };
         },
 
@@ -68,9 +82,37 @@ function wrapDevice(device) {
             try {
                 await device.sendReport(reportId, new Uint8Array(data));
             } catch (e) {
+                // Device rejects payloads larger than its OUT report (the
+                // AK980 2.4G vendor interface speaks 33-byte frames while
+                // Core builds 65-byte ones). Nothing went on the wire, so
+                // retrying trimmed is safe — and remembering the limit
+                // keeps every later write on this stream quiet.
+                if (e.name === 'NotAllowedError' && data.length > 32) {
+                    await device.sendReport(reportId, new Uint8Array(data).subarray(0, 32));
+                    maxPayload = 32;
+                    return;
+                }
                 console.error(`[webhid] sendReport(id=${reportId}) FAILED:`, e);
                 throw e;
             }
+        },
+
+        // Writes a zero report of decreasing size and reports the first one
+        // accepted. Used to identify the AK980 dongle's 33-byte transaction
+        // interface among identical-looking WebHID nodes; the zero frames
+        // are inert (the dongle ACKs or echoes them).
+        async probeMaxOutput() {
+            if (maxPayload) return maxPayload;
+            for (const size of [64, 32, 16]) {
+                try {
+                    await device.sendReport(0, new Uint8Array(size));
+                    maxPayload = size;
+                    return size;
+                } catch (e) {
+                    if (e.name !== 'NotAllowedError') throw e;
+                }
+            }
+            return 0;
         },
 
         async sendFeatureReport(reportId, data) {
@@ -154,7 +196,7 @@ function wrapDevice(device) {
 // device returned by get(i) is, in turn, a single top-level return value
 // and gets tracked correctly too.
 function wrapDeviceList(devices) {
-    const wrapped = devices.map(wrapDevice);
+    const wrapped = devices.map((d, i) => wrapDevice(d, i));
     return {
         getLength() {
             return wrapped.length;

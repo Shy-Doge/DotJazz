@@ -28,6 +28,20 @@ public sealed class HidStreamWrapper : IHidStream
         return Task.Run(() => _inner.Write(buf), ct);
     }
 
+    // HidSharp validates buffer length against the report descriptor before
+    // touching the wire, so wrong-size probes are rejected locally; a
+    // right-size zero frame is inert (same probe webhid.js does).
+    public Task<int> GetMaxOutputPayloadAsync(CancellationToken ct = default)
+        => Task.Run(() =>
+        {
+            foreach (var size in new[] { 64, 32, 16 })
+            {
+                try { _inner.Write(new byte[size + 1]); return size; }
+                catch (Exception) { }
+            }
+            return 0;
+        }, ct);
+
     public Task<int> ReadAsync(byte[] buf, CancellationToken ct = default)
         => Task.Run(() => _inner.Read(buf), ct);
 

@@ -157,4 +157,10 @@ public static class KeyboardLayout
             new() { Label = ".", Class = "accent-nav", KeyIndex = 105, HidCode = 0x63 },
         ],
     ];
+
+    /// <summary>The HID usage code a remap key_index emits (the XML code
+    /// attribute), or null for keys without one. The wireless remap frame
+    /// restores a key's default by re-assigning it to this own code.</summary>
+    public static byte? HidCodeFor(int keyIndex) =>
+        Rows.SelectMany(r => r).FirstOrDefault(k => k.KeyIndex == keyIndex)?.HidCode;
 }

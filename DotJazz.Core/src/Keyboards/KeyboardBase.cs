@@ -36,6 +36,13 @@ public abstract class AjazzKeyboard : IAjazzKeyboard
     public abstract CommunicationFormat CommunicationFormat { get; }
     public abstract string Manufacturer { get; }
     public abstract string Name { get; }
+
+    /// <summary>Substring the HID product string is matched against (case
+    /// insensitive) — display Name by default, but devices often report
+    /// something else entirely over the radio (the AK980 2.4 G dongle says
+    /// "AJAZZ AK980 PRO 2.4G", not our "AK980 Pro (Wireless)").</summary>
+    public virtual string? ProductNameMatch => null;
+
     public abstract int KeyboardSize { get; }
     public KeyboardKind Kind => new(GetType());
 
@@ -52,6 +59,67 @@ public abstract class AjazzKeyboard : IAjazzKeyboard
 
     /// <summary>Screen resolution, or null if this keyboard has no screen.</summary>
     public virtual ScreenInfo? Screen => null;
+
+    /// <summary>
+    /// Query the battery level (1..100 %), or null when the model has no
+    /// battery or doesn't answer. Only meaningful wireless; wired boards
+    /// charge, so the vendor app doesn't even ask.
+    /// </summary>
+    public virtual Task<int?> ReadBatteryAsync(CancellationToken ct = default)
+        => Task.FromResult<int?>(null);
+
+    /// <summary>
+    /// True when this connection must use the vendor's 2.4 G "category"
+    /// frames for settings (RGB, time sync, system) instead of the wired
+    /// 04-protocol — see CategoryCommand. KeyboardCommands routes there.
+    /// </summary>
+    public virtual bool UseCategoryProtocol => false;
+
+    /// <summary>
+    /// One category transaction, mirroring FUN_0044f5f0: write the frame
+    /// once, then read reports until the firmware echoes the command bytes
+    /// back (reply[0..2] == frame[1..3]). The vendor NEVER sends the next
+    /// command before this echo arrives — the firmware serializes its
+    /// command queue on it, and a burst of unsynchronized frames trips a
+    /// watchdog reset (board reboots to factory). Bounded so a sleeping
+    /// keyboard can't stall the UI.
+    /// </summary>
+    protected async Task SendCategoryAsync(byte[] frame, CancellationToken ct = default)
+    {
+        await WriteAsync(frame, ct);
+        using var echo = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        echo.CancelAfter(300);
+        var reply = new byte[65];
+        try
+        {
+            while (true)
+            {
+                await ReadAsync(reply, echo.Token);
+                if (reply[0] == frame[1] && reply[1] == frame[2] && reply[2] == frame[3])
+                    break;
+            }
+        }
+        catch { /* no echo (keyboard asleep) — command stays unacknowledged */ }
+    }
+
+    public virtual Task SendCategoryRgbAsync(RgbConfig rgb, CancellationToken ct = default)
+        => SendCategoryAsync(Reports.CategoryCommand.BuildRgb(rgb), ct);
+
+    public virtual Task SendCategoryTimeSyncAsync(DateTime now, CancellationToken ct = default)
+        => SendCategoryAsync(Reports.CategoryCommand.BuildTimeSync(now), ct);
+
+    public virtual Task SendCategorySystemAsync(ResponseLevel level, SleepTime sleep, CancellationToken ct = default)
+        => SendCategoryAsync(Reports.CategoryCommand.BuildSystem(level, sleep), ct);
+
+    public virtual Task SendCategoryKeyRemapAsync(int lightIndex, byte modBits, byte targetCode, CancellationToken ct = default)
+        => SendCategoryAsync(Reports.CategoryCommand.BuildKeyRemap(lightIndex, modBits, targetCode), ct);
+
+    /// <summary>Global "save to flash" (category 0x0F): the driver sends it
+    /// from its apply-all dispatch after a batch of settings pages, never
+    /// after a single page push. Per-action sends reboot the board, so the
+    /// studio currently does not use this.</summary>
+    public virtual Task SendCategoryCommitAsync(CancellationToken ct = default)
+        => SendCategoryAsync(Reports.CategoryCommand.BuildCommit(), ct);
 
     protected AjazzKeyboard(IHidStream stream)
     {
