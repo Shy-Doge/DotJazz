@@ -1,5 +1,9 @@
 # System commands
 
+Response level, sleep timer, time sync, and battery below are **wired
+(Standard family)**; the 2.4 G dongle uses its own frame set for the same
+settings, documented at the bottom of this file.
+
 ## Response level + sleep timer (`0x17`)
 
 These two settings **share one command and one payload register**, so they are

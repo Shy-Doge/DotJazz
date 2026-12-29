@@ -1,7 +1,9 @@
 # RGB command
 
 Sets effect, color, speed, brightness and direction in one shot. The payload
-layout and even the effect codes differ between the two protocol families.
+layout and even the effect codes differ between the protocol families; the
+2.4 G radio's `05 10` apply frame is documented in
+[system-commands.md](system-commands.md).
 
 ## Standard family (AK980, AK980 Wireless, AK35I, F75 Max)
 

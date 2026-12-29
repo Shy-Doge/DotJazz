@@ -1,7 +1,9 @@
 # Key remap command (`0x11`)
 
-Remaps any key to output a different HID keycode. Standard family only
-(AK980 confirmed).
+Remaps any key to output a different HID keycode. Wired Standard family
+(AK980 confirmed); over the 2.4 G dongle remapping uses per-key `03 04`
+assignment frames instead — see the "2.4 G category protocol" section of
+[system-commands.md](system-commands.md).
 
 ## Key indices
 

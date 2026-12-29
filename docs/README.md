@@ -5,19 +5,21 @@ Ajazz keyboards (and cross-checked against the vendor's own layout file,
 [`rgb-keyboard-ak980.xml`](rgb-keyboard-ak980.xml)). Nothing here is official
 vendor documentation.
 
-> ⚠️ All commands have been **confirmed on real hardware only for the AK980 Pro
-> wired (USB cable)**. Other models/connection modes are implemented from
-> captures but unproven — see [keyboards.md](keyboards.md).
+> ⚠️ All commands have been **confirmed on real hardware only for the AK980
+> Pro — wired (USB cable) and over its 2.4 GHz dongle**. Other models are
+> implemented from captures but unproven — see [keyboards.md](keyboards.md).
 
 ## Which protocol?
 
 ```mermaid
 flowchart TD
-    A{"keyboard's CommunicationFormat?"}
-    A -- "Standard<br/>(AK980, AK35I, F75 Max)" --> B["standard-protocol.md<br/>framed session: START → CMD → DATA → SAVE"]
-    A -- "Direct<br/>(AK820)" --> C["direct-protocol.md<br/>one self-contained write"]
-    B --> D["per-command payloads:<br/>rgb.md · key-remap.md · system-commands.md · gif-upload.md"]
-    C --> D
+    A{"connection"}
+    A -- "2.4 G dongle (AK980)" --> E["system-commands.md · 2.4 G section<br/>radio category frames"]
+    A -- "USB cable" --> B{"keyboard's CommunicationFormat?"}
+    B -- "Standard<br/>(AK980, AK35I, F75 Max)" --> C["standard-protocol.md<br/>framed session: START → CMD → DATA → SAVE"]
+    B -- "Direct<br/>(AK820)" --> D["direct-protocol.md<br/>one self-contained write"]
+    C --> F["per-command payloads:<br/>rgb.md · key-remap.md · system-commands.md · gif-upload.md"]
+    D --> F
 ```
 
 | Document | Contents |
@@ -27,7 +29,7 @@ flowchart TD
 | [rgb.md](rgb.md) | RGB effect command: payload layout + effect code tables |
 | [key-remap.md](key-remap.md) | Key remap table upload (cmd `0x11`) and slot math |
 | [gif-upload.md](gif-upload.md) | Screen GIF upload: RGB565 frames, header, chunking, aux collection |
-| [system-commands.md](system-commands.md) | Response level, sleep timer (`0x17`), time sync (`0x28`) |
+| [system-commands.md](system-commands.md) | Response level, sleep timer (`0x17`), time sync (`0x28`), battery, and the 2.4 G radio category protocol |
 | [keyboards.md](keyboards.md) | Model matrix, device matching, adding a new model |
 
 ## Conventions used in all docs
@@ -59,16 +61,20 @@ inspected — the round-trip itself is the handshake, and skipping it makes the
 firmware drop subsequent writes. See the ACK gotcha in
 [standard-protocol.md](standard-protocol.md).
 
-### Two protocol families
+### Three protocol families
 
 - **Standard** — a session with framing (`0x18` start, `0x02` save, `0xF0`
-  finish) around the actual command. Used by AK980, AK980 Wireless, AK35I,
-  F75 Max.
+  finish) around the actual command. Used by wired AK980, AK35I, F75 Max.
 - **Direct** — one self-contained 65-byte write, no framing. Confirmed for RGB
   on the AK820; other Direct commands are not yet captured (they throw
   `NotImplementedException` in the code rather than guess).
+- **Radio categories** — the AK980's 2.4 G mode: short checksummed
+  category/sub frames answered with an echo, no session framing at all
+  (the dongle answers the wired `04`-protocol locally). Documented in
+  [system-commands.md](system-commands.md).
 
-Which family a model uses is its `CommunicationFormat`.
+The wired families are picked by `CommunicationFormat`; the radio family is
+activated by the connection (`AjazzKeyboard.UseCategoryProtocol`).
 
 ### Byte order & encoding
 

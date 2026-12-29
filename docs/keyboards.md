@@ -1,8 +1,9 @@
 # Keyboards & the registry
 
 > ⚠️ **Verification status:** every model below is implemented from USB
-> captures, but only the **AK980 Pro wired (USB cable)** has been confirmed on
-> real hardware. Everything else is expected to work — unproven.
+> captures, but only the **AK980 Pro — wired (USB cable) and over its
+> 2.4 GHz dongle** — has been confirmed on real hardware. Everything else is
+> expected to work — unproven.
 
 ## The AK980 Pro: one keyboard, three connections
 
@@ -14,36 +15,44 @@ entry:
 flowchart LR
     KB["AK980 Pro"] --- SW{"mode switch"}
     SW -- "USB cable" --> U["0C45:8009 · UP FF13 + aux FF68<br/>✅ confirmed"]
-    SW -- "2.4 GHz dongle" --> D["0C45:FEFE · UP FF60<br/>⚠️ implemented, unconfirmed"]
+    SW -- "2.4 GHz dongle" --> D["0C45:FEFE · UP FF60<br/>✅ confirmed — radio category protocol"]
     SW -- "Bluetooth" --> B["not implemented"]
 ```
 
 The dongle model (`Ak980Wireless` in code) is therefore **the same keyboard**,
-not a separate product — only the transport differs. GIF upload is implemented
-but commented out there pending hardware verification.
+not a separate product — but the transport differs in kind, not just
+address: settings travel as short checksummed **category frames** on the
+dongle's 33-byte vendor pipe instead of the wired `04`-protocol session
+(which the dongle answers locally and never forwards). See the "2.4 G
+category protocol" section of
+[system-commands.md](system-commands.md). GIF upload is not possible over
+the radio (33-byte frames — the vendor app can't do it either); everything
+else works, including the battery readout.
 
 ## Model matrix
 
 | Model | Connection | VID | PID | Usage page | Aux page | Format | Screen | Write delay | Verified |
 |---|---|---|---|---|---|---|---|---|---|
 | AK980 Pro | USB cable | `0x0C45` | `0x8009` | `0xFF13` | `0xFF68` | Standard | 240×135 ×140 | 35 ms | ✅ |
-| AK980 Pro | 2.4 GHz dongle | `0x0C45` | `0xFEFE` | `0xFF60` | `0xFF60` | Standard | 240×135 ×140 | 36 ms | ❌ |
+| AK980 Pro | 2.4 GHz dongle | `0x0C45` | `0xFEFE` | `0xFF60` | `0xFF60` | Radio categories | 240×135 (clock only) | 36 ms | ✅ |
 | AK820 | USB | `0x320F` | `0x505B` | `0xFF1C` | — | Direct | 320×240 | — | ❌ |
 | AK35I | USB | `0x0C45` | `0x8009` | `0xFF13` | — | Standard | — | — | ❌ |
 | F75 Max | USB | `0x0C45` | `0x800A` | `0xFF13` | — | Standard | — | — | ❌ |
 
 ### Feature support
 
-| Model | RGB | Time sync | GIF | Response level | Sleep | Remap |
-|---|---|---|---|---|---|---|
-| AK980 Pro (USB) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| AK980 Pro (dongle) | ✅ | ✅ | 🚧* | ✅ | — | — |
-| AK820 | ✅ | ✅ | ✅ | — | — | — |
-| AK35I | ✅ | ✅ | — | — | — | — |
-| F75 Max | ✅ | ✅ | — | — | — | — |
+| Model | RGB | Time sync | GIF | Response level | Sleep | Remap | Battery |
+|---|---|---|---|---|---|---|---|
+| AK980 Pro (USB) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| AK980 Pro (dongle) | ✅ | ✅ | ❌* | ✅ | ✅ | ✅ | ✅ |
+| AK820 | ✅ | ✅ | ✅ | — | — | — | — |
+| AK35I | ✅ | ✅ | — | — | — | — | — |
+| F75 Max | ✅ | ✅ | — | — | — | — | — |
 
-\* GIF code exists but is commented out on the dongle connection — not yet
-verified on hardware.
+\* GIF upload needs the wired connection: the radio's 33-byte category
+frames can't carry LCD images at usable rates (the vendor app doesn't
+offer it over 2.4 G either). The studio hides the button automatically
+where the connection lacks the feature flag.
 
 > **AK35I and AK980 Pro share VID:PID `0C45:8009`.** They are told apart by the
 > product-name substring in the registry (`"AK35"` vs `"AK980"`), so the name

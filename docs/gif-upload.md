@@ -1,5 +1,8 @@
 # GIF upload to the status screen
 
+Wired connection only — the 2.4 G radio's 33-byte frames can't carry LCD
+images (the vendor app doesn't offer it there either).
+
 Keyboards with a small display (AK980: **240×135**, up to **140 frames**;
 AK820: 320×240) can play an animation stored on the device. There is no image
 format on the wire — the host decodes the GIF and streams **raw RGB565
