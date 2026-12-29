@@ -7,7 +7,8 @@ namespace DotJazz.Core.Utils;
 /// slots 1–123 correspond to physical keys identified by the key_index /
 /// light_index field in rgb-keyboard.xml. Slots 124–127 are padding.
 ///
-/// Each slot is 4 bytes: [page=0x02, 0x00, HID_keycode, 0x00].
+/// Each slot is 4 bytes: either a key assignment [page=0x02, mods,
+/// HID_keycode, 0x00] or a macro trigger [page=0x06, slot, mode, count].
 /// All-zero means "use default firmware behaviour" (no remap).
 ///
 /// Protocol confirmed from USB captures:
@@ -61,17 +62,35 @@ public sealed class KeyRemapTable
         }
     }
 
+    /// <summary>
+    /// Bind <paramref name="keyIndex"/> to a macro: the slot carries the
+    /// keymap record [06 slot mode count] instead of a keycode. mode:
+    /// 0 once, 1 repeat count times, 2 toggle, 3 while held
+    /// (see MacroPlay).
+    /// </summary>
+    public void SetMacro(int keyIndex, byte slot, byte mode, byte count)
+    {
+        ValidateKeyIndex(keyIndex);
+        int offset = keyIndex * SlotBytes;
+        _table[offset]     = 0x06; // macro invocation
+        _table[offset + 1] = slot;
+        _table[offset + 2] = mode;
+        _table[offset + 3] = count;
+    }
+
     /// <summary>Clear all remaps, restoring every key to its default.</summary>
     public void Clear() => Array.Clear(_table, 0, TableBytes);
 
-    /// <summary>All non-default slots, as (key_index, HID keycode).</summary>
-    public IEnumerable<(int KeyIndex, byte Code)> Remapped()
+    /// <summary>All non-default slots as (key_index, raw record bytes):
+    /// page 02 key (mods, code), page 06 macro (slot, mode, count).</summary>
+    public IEnumerable<(int KeyIndex, byte Page, byte B1, byte B2, byte B3)> Entries()
     {
         for (int i = 1; i < SlotCount; i++)
         {
-            byte code = _table[i * SlotBytes + 2];
-            if (code != 0)
-                yield return (i, code);
+            int o = i * SlotBytes;
+            if (_table[o] == 0 && _table[o + 1] == 0 && _table[o + 2] == 0 && _table[o + 3] == 0)
+                continue;
+            yield return (i, _table[o], _table[o + 1], _table[o + 2], _table[o + 3]);
         }
     }
 

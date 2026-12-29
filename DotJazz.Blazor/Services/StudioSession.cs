@@ -53,6 +53,20 @@ public sealed class StudioSession : IAsyncDisposable
     /// <summary>key_index (1-123, per rgb-keyboard.xml) -> HID keycode.</summary>
     public Dictionary<int, byte> KeyRemaps { get; } = new();
 
+    /// <summary>key_index -> macro trigger (keymap record [06 slot mode
+    /// count]). A key runs a macro OR outputs a keycode — binding one
+    /// clears the other.</summary>
+    public Dictionary<int, (int Slot, MacroPlay Play, int Count)> KeyMacroBinds { get; } = new();
+
+    /// <summary>Macro slots the AK980 panel offers (the flash directory
+    /// holds 100; Fn+digit conventions make 10 the natural UI count).</summary>
+    public const int KeyboardMacroSlots = 10;
+
+    /// <summary>The keyboard macro table shadow (index = slot). The board
+    /// has no macro read-back, so this copy is authoritative — persisted
+    /// in browser settings and re-pushed on connect, like KeyRemaps.</summary>
+    public KeyboardMacro?[] KeyboardMacros { get; } = new KeyboardMacro?[KeyboardMacroSlots];
+
     public string? LastError { get; private set; }
 
     /// <summary>0-1 while a GIF upload is in flight; null when idle.</summary>
@@ -673,16 +687,26 @@ public sealed class StudioSession : IAsyncDisposable
         if (Keyboard is null || !Keyboard.Features.HasFlag(KeyboardFeatures.KeyRemap)) return;
 
         List<(int KeyIndex, byte OwnCode)>? cleared = null;
+        bool had = KeyRemaps.Remove(keyIndex) | KeyMacroBinds.Remove(keyIndex);
         if (hidCode is null)
         {
-            if (KeyRemaps.Remove(keyIndex) &&
-                KeyboardLayout.HidCodeFor(keyIndex) is byte own)
+            if (had && KeyboardLayout.HidCodeFor(keyIndex) is byte own)
                 cleared = [(keyIndex, own)];
         }
         else
             KeyRemaps[keyIndex] = hidCode.Value;
 
         await PushRemapsAsync(cleared);
+    }
+
+    /// <summary>Bind a key to a macro slot (keymap record [06 slot mode
+    /// count]) and push the table — replaces any keycode remap on it.</summary>
+    public async Task BindKeyToMacroAsync(int keyIndex, int slot, MacroPlay play, int count)
+    {
+        if (Keyboard is null || !Keyboard.Features.HasFlag(KeyboardFeatures.KeyRemap)) return;
+        KeyRemaps.Remove(keyIndex);
+        KeyMacroBinds[keyIndex] = (slot, play, play == MacroPlay.Repeat ? Math.Clamp(count, 1, 255) : 0);
+        await PushRemapsAsync();
     }
 
     /// <summary>
@@ -698,6 +722,8 @@ public sealed class StudioSession : IAsyncDisposable
             var table = new KeyRemapTable();
             foreach (var (idx, code) in KeyRemaps)
                 table.Set(idx, code);
+            foreach (var (idx, (slot, play, count)) in KeyMacroBinds)
+                table.SetMacro(idx, (byte)slot, (byte)play, (byte)count);
 
             await _commandLock.WaitAsync();
             try { await KeyboardCommands.For(Keyboard).SendKeyRemapAsync(table, cleared); }
@@ -713,12 +739,14 @@ public sealed class StudioSession : IAsyncDisposable
         if (Keyboard is null) return;
         // The radio updates keys one at a time and restores a key by
         // re-assigning it to its own hid code, so clearing must name them.
-        var cleared = KeyRemaps.Keys
+        var cleared = KeyRemaps.Keys.Concat(KeyMacroBinds.Keys)
+            .Distinct()
             .Select(k => (k, KeyboardLayout.HidCodeFor(k)))
             .Where(x => x.Item2 is not null)
             .Select(x => (x.k, x.Item2!.Value))
             .ToList();
         KeyRemaps.Clear();
+        KeyMacroBinds.Clear();
         try
         {
             await _commandLock.WaitAsync();
@@ -728,6 +756,59 @@ public sealed class StudioSession : IAsyncDisposable
         }
         catch (Exception ex) { LastError = ex.Message; }
         NotifyChanged();
+    }
+
+    // ── Keyboard macros (AK980 flash macro table) ─────────────────────────
+    //
+    // Every save re-streams the WHOLE table: the wire has no incremental
+    // macro write (04 19 erases the stored set before the pages arrive;
+    // the radio re-sends all chunks). Recording a slot with no steps
+    // deletes it; keys bound to a deleted macro are freed.
+
+    /// <summary>Define or replace one macro slot and stream the table.</summary>
+    public async Task<bool> SetKeyboardMacroAsync(int slot, string name, IReadOnlyList<KeyboardMacroStep> steps)
+    {
+        if (Keyboard is null || !Keyboard.Features.HasFlag(KeyboardFeatures.Macros)) return false;
+        KeyboardMacros[slot] = steps.Count == 0 ? null : new KeyboardMacro(name, [.. steps]);
+        return await PushMacrosAsync();
+    }
+
+    /// <summary>Empty one slot; keys bound to it go back to default.</summary>
+    public async Task<bool> ClearKeyboardMacroAsync(int slot)
+    {
+        if (Keyboard is null || !Keyboard.Features.HasFlag(KeyboardFeatures.Macros)) return false;
+        KeyboardMacros[slot] = null;
+        List<(int KeyIndex, byte OwnCode)>? freed = null;
+        var keys = KeyMacroBinds.Where(b => b.Value.Slot == slot).Select(b => b.Key).ToList();
+        foreach (var k in keys)
+        {
+            KeyMacroBinds.Remove(k);
+            if (KeyboardLayout.HidCodeFor(k) is byte own)
+                (freed ??= []).Add((k, own));
+        }
+        var ok = await PushMacrosAsync();
+        await PushRemapsAsync(freed);
+        return ok;
+    }
+
+    public async Task<bool> PushMacrosAsync()
+    {
+        if (Keyboard is null || !Keyboard.Features.HasFlag(KeyboardFeatures.Macros)) return false;
+        try
+        {
+            await _commandLock.WaitAsync();
+            try { await KeyboardCommands.For(Keyboard).SendMacrosAsync(KeyboardMacros); }
+            finally { _commandLock.Release(); }
+            LastError = null;
+            NotifyChanged();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            LastError = ex.Message;
+            NotifyChanged();
+            return false;
+        }
     }
 
     /// <summary>

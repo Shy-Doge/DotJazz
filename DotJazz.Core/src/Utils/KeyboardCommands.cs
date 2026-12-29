@@ -93,10 +93,10 @@ public sealed class KeyboardCommands
 
         if (_keyboard.UseCategoryProtocol)
         {
-            foreach (var (keyIndex, code) in table.Remapped())
-                await _keyboard.SendCategoryKeyRemapAsync(keyIndex, 0, code, ct);
+            foreach (var (keyIndex, page, b1, b2, b3) in table.Entries())
+                await _keyboard.SendCategoryKeyAssignAsync(keyIndex, page, b1, b2, b3, ct);
             foreach (var (keyIndex, ownCode) in cleared ?? Array.Empty<(int, byte)>())
-                await _keyboard.SendCategoryKeyRemapAsync(keyIndex, 0, ownCode, ct);
+                await _keyboard.SendCategoryKeyAssignAsync(keyIndex, 0x02, 0, ownCode, 0, ct);
             return;
         }
 
@@ -113,6 +113,68 @@ public sealed class KeyboardCommands
         await proto.WriteAsync(RemapKeyCommand.BuildTerminator(), ct);
         await proto.SaveAsync(ct);
         await proto.FinishAsync(ct);
+    }
+
+    /// <summary>
+    /// Replace the keyboard's ENTIRE macro table (the firmware can't read
+    /// macros back — the studio shadows what it wrote, and every save
+    /// re-streams the whole image). Wired and radio send the same flash
+    /// image, framed differently: the cable wraps 64-byte pages in a
+    /// 04 19 begin + 04 15 page-count session closed by 04 02 (no 04 18,
+    /// no 04 F0 — exactly the vendor's sequence, its begin step is what
+    /// erases the stored macros), the radio slices it into echo-synchronized
+    /// 09 1C chunk frames.
+    /// </summary>
+    public async Task SendMacrosAsync(IReadOnlyList<KeyboardMacro?> macros, CancellationToken ct = default)
+    {
+        if (!_keyboard.Features.HasFlag(KeyboardFeatures.Macros))
+            throw new NotSupportedException($"No macro implementation for {_keyboard.Kind.Type.Name}");
+
+        if (_keyboard.UseCategoryProtocol)
+        {
+            var (image, dataLen) = MacroImageCommand.Build(macros, MacroImageCommand.RadioBlockSize);
+            int block = MacroImageCommand.RadioBlockSize;
+            int chunks = image.Length / block;
+            var slice = new byte[block];
+            for (int i = 0; i < chunks; i++)
+            {
+                Buffer.BlockCopy(image, i * block, slice, 0, block);
+                // The final chunk declares only the real data bytes it
+                // holds (0 when the data ended exactly on a boundary).
+                int declared = i == chunks - 1 ? dataLen % block : block;
+                await _keyboard.SendCategoryMacroChunkAsync(i, declared, slice, ct);
+            }
+            return;
+        }
+
+        var img = MacroImageCommand.Build(macros, MacroImageCommand.WiredBlockSize);
+        int pages = img.Bytes.Length / MacroImageCommand.WiredBlockSize;
+
+        await _keyboard.WriteAsync(StandardProtocol.ControlMsg(0x19), ct);   // MACRO_BEGIN (erases)
+        await MacroAckAsync(ct);
+        var hdr = StandardProtocol.ControlMsg(0x15);                          // MACRO_DATA + count
+        hdr[9]  = (byte)pages;
+        hdr[10] = (byte)(pages >> 8);
+        await _keyboard.WriteAsync(hdr, ct);
+        await MacroAckAsync(ct);
+
+        await Task.Delay(30, ct);           // vendor pacing around the pages
+        var buf = new byte[65];
+        for (int p = 0; p < pages; p++)
+        {
+            Buffer.BlockCopy(img.Bytes, p * 64, buf, 1, 64);
+            await _keyboard.WriteAsync(buf, ct);
+        }
+        await Task.Delay(30, ct);
+
+        await _keyboard.WriteAsync(StandardProtocol.ControlMsg(0x02), ct);    // SAVE
+        await MacroAckAsync(ct);
+    }
+
+    private async Task MacroAckAsync(CancellationToken ct)
+    {
+        var ack = new byte[65];
+        try { await _keyboard.ReadAsync(ack, ct); } catch { }
     }
 
     public async Task SendGifAsync(List<(byte[] Pixels, int DelayMs)> frames, CancellationToken ct = default, IProgress<double>? progress = null)

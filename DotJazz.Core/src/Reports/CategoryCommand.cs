@@ -20,9 +20,12 @@ namespace DotJazz.Core.Reports;
 ///                    14=speed, 15=direction (see BuildRgb)
 ///   05 10 <n>        light-mode combo (FUN_004349f0, byte 4 = +0x808)
 ///   07 10            system: byte 5 = 1, 9 = fn switch, 10 = sleep, 12 = response level
+///   09 1C <idx>      macro table upload: 28-byte image chunks (see
+///                    BuildMacroChunk; image format in MacroImageCommand)
 ///   0B 1C            per-key color table (16 bytes from byte 7)
 ///   0C 10            time sync (see BuildTimeSync)
 ///   0F               apply/commit — sent after settings, 2.4 G only
+///   03/0d 04 <idx>   per-key assignment record (see BuildKeyAssign)
 ///   10/12 1C + idx   LCD image chunks (28 B each, terminator 10/12 10)
 ///   14 1C/18/10      GIF page chunks
 ///   20 01            battery
@@ -114,36 +117,53 @@ internal static class CategoryCommand
     }
 
     /// <summary>
-    /// Per-key remap (FUN_00418f80 + FUN_00417ff0 type 02): one frame
-    /// assigns one key. byte 3 = light_index of the physical key (== the
-    /// key_index used by the wired slot table), byte 4 = 0x02 assignment
-    /// type "key", byte 5 = modifier bits (0 for plain targets), byte 6 =
-    /// target HID keycode — modifier targets carry their bit value (LCtrl
-    /// 01 … RGUI 80, FUN_00451ca0). Restoring a key's default is NOT a
-    /// zero frame: the vendor re-assigns the key to its OWN hid code
-    /// (identity = no remap). The layer tab picks the category:
-    /// normal 0x03, Fn 0x0d. No magic on this frame.
+    /// Per-key assignment (FUN_00418f80 + FUN_00417ff0): one frame writes
+    /// one key's record. byte 3 = light_index of the physical key (== the
+    /// key_index used by the wired slot table), bytes 4..7 = the very same
+    /// 4-byte record the wired keymap table stores: type 02 key
+    /// (5 = modifier bits, 6 = target HID code), type 06 macro
+    /// (5 = slot, 6 = play mode, 7 = repeat count). Restoring a key's
+    /// default is NOT a zero frame: the vendor re-assigns the key to its
+    /// OWN hid code (identity = no remap). The layer tab picks the
+    /// category: normal 0x03, Fn 0x0d. No magic on this frame.
     /// </summary>
-    internal static byte[] BuildKeyRemap(int lightIndex, byte modBits, byte targetCode)
+    internal static byte[] BuildKeyAssign(int lightIndex, byte type, byte b5, byte b6, byte b7)
     {
         var buf = new byte[65];
         buf[1] = 0x03;
         buf[2] = 0x04;
         buf[3] = (byte)lightIndex;
-        buf[4] = 0x02;
-        buf[5] = modBits;
-        buf[6] = targetCode;
-        // Modifier targets are NOT sent as usage codes in byte 6 — the
-        // vendor ORs their bit (LCtrl 01 … RGUI 80) into the modifier byte
-        // and clears the code byte (FUN_00417ff0 type 02; `(char*)param_2
+        buf[4] = type;
+        buf[5] = b5;
+        buf[6] = b6;
+        buf[7] = b7;
+        // Key targets that are modifiers travel as modifier bits in byte 5
+        // with the code byte cleared (FUN_00417ff0 type 02; `(char*)param_2
         // + 1` writes byte 5, `param_2 + 1` as undefined2* writes byte 6).
         // Sending the bit in byte 6 instead makes the board type the key
         // that usage denotes — RAlt's bit 0x40 is F7.
-        if (targetCode >= 0xE0 && targetCode <= 0xE7)
+        if (type == 0x02 && b6 >= 0xE0 && b6 <= 0xE7)
         {
-            buf[5] = (byte)(modBits | (1 << (targetCode - 0xE0)));
+            buf[5] = (byte)(b5 | (1 << (b6 - 0xE0)));
             buf[6] = 0;
         }
+        return buf;
+    }
+
+    /// <summary>
+    /// Macro table upload (FUN_0042dc10): the flash image sliced into
+    /// 28-byte chunks. byte 2 = 0x1C for a full chunk or the number of
+    /// data bytes the FINAL chunk carries (0 when the data ends on a
+    /// boundary — the padded block with the AA 55 trailer rides along
+    /// anyway), byte 3 = chunk index, bytes 4..31 = image slice.
+    /// </summary>
+    internal static byte[] BuildMacroChunk(int chunkIndex, int dataBytes, ReadOnlySpan<byte> data)
+    {
+        var buf = new byte[65];
+        buf[1] = 0x09;
+        buf[2] = (byte)dataBytes;
+        buf[3] = (byte)chunkIndex;
+        data.CopyTo(buf.AsSpan(4));
         return buf;
     }
 

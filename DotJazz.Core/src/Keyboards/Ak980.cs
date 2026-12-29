@@ -21,7 +21,8 @@ public sealed class Ak980 : AjazzKeyboard
     public override KeyboardFeatures    Features =>
         KeyboardFeatures.Rgb            | KeyboardFeatures.TimeSync    |
         KeyboardFeatures.GifUpload      | KeyboardFeatures.ResponseLevel |
-        KeyboardFeatures.SleepTimer     | KeyboardFeatures.KeyRemap;
+        KeyboardFeatures.SleepTimer     | KeyboardFeatures.KeyRemap    |
+        KeyboardFeatures.Macros;
     public override ScreenInfo?         Screen => new(240, 135, 140);
 
     // ── IO ────────────────────────────────────────────────────────────────
