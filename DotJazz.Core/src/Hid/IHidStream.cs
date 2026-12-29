@@ -13,6 +13,10 @@ public interface IHidStream : IAsyncDisposable
     int ReadTimeout { set; }
 
     Task WriteAsync(byte[] buf, CancellationToken ct = default);
+    /// <summary>Send an interrupt-OUT report with an explicit report ID.
+    /// data excludes the ID byte (HidSharp prepends it, WebHID takes it as
+    /// the reportId argument).</summary>
+    Task WriteReportAsync(byte reportId, byte[] data, CancellationToken ct = default);
     Task<int> ReadAsync(byte[] buf, CancellationToken ct = default);
     Task SetFeatureAsync(byte[] buf, CancellationToken ct = default);
     Task GetFeatureAsync(byte[] buf, CancellationToken ct = default);

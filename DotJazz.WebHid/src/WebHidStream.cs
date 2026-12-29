@@ -19,6 +19,9 @@ public sealed class WebHidStream : IHidStream
     public Task WriteAsync(byte[] buf, CancellationToken ct = default)
         => _ref.InvokeVoidAsync("sendReport", ct, (byte)0, buf).AsTask();
 
+    public Task WriteReportAsync(byte reportId, byte[] data, CancellationToken ct = default)
+        => _ref.InvokeVoidAsync("sendReport", ct, reportId, data).AsTask();
+
     /// <summary>
     /// WebHID has no polling Read — reports arrive as "inputreport" events.
     /// webhid.js buffers the most recent report(s) per device and this awaits

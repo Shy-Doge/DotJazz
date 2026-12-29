@@ -9,11 +9,17 @@ function wrapDevice(device) {
     let lastReport = null;
 
     device.addEventListener('inputreport', (event) => {
-        const data = new Uint8Array(event.data.buffer);
-        lastReport = data;
+        // Native HID reads include the report ID as byte 0; WebHID hands the
+        // payload to event.data and the ID to event.reportId separately.
+        // Re-add the ID (when the device uses one) so Core sees the same
+        // buffer layout on both backends.
+        const payload = new Uint8Array(event.data.buffer);
+        lastReport = event.reportId
+            ? new Uint8Array([event.reportId, ...payload])
+            : payload;
         const resolvers = pendingResolvers;
         pendingResolvers = [];
-        resolvers.forEach(r => r(data));
+        resolvers.forEach(r => r(lastReport));
     });
 
     return {

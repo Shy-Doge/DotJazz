@@ -233,7 +233,7 @@ public sealed class KeyboardTask : IAsyncDisposable
 
         System.Threading.Timer? debounce = null;
 
-        watcher.Changed += (_, _) =>
+        FileSystemEventHandler OnFile = (_, _) =>
         {
             debounce?.Dispose();
             debounce = new System.Threading.Timer(_ =>
@@ -242,6 +242,9 @@ public sealed class KeyboardTask : IAsyncDisposable
                 _events.Writer.TryWrite(true);
             }, null, 50, Timeout.Infinite);
         };
+        watcher.Changed += OnFile;
+        watcher.Created += OnFile;   // sed -i style: replace-by-rename
+        watcher.Renamed += (_, _) => OnFile(null, default);
     }
 
     private void StartUsbPoller()

@@ -42,8 +42,39 @@ response_level = 1
 # sleep time, "never", "1m", "5m" or "30m"
 sleep_time = "1m"
 
+# ── mice ───────────────────────────────────────────────────────────────────
+# Each [mice.<id>] table holds the settings applied to one ControlHub mouse
+# (Attack Shark etc.). Get the id the same way as for keyboards: run DotJazz
+# once and watch for "New mouse connected: ... (id: 1234567890, ...)".
+#
+# All fields are optional — omitted fields leave the mouse unchanged.
+[mice.1234567890]
+# Polling rate in Hz: 125, 250, 500, 1000, 2000, 4000 or 8000.
+# Wireless mice only accept rates their connection supports (8K over the
+# 2.4G dongle, 1K over USB cable on most models).
+report_rate = 8000
+
+# Which DPI stage is active (0-based).
+active_dpi_stage = 0
+
+# DPI value of each stage (50..42000 in 50-step increments; 30100+ uses 100
+# steps on the PAW3395). Give up to 6 for the R11 Ultra.
+dpi_stages = [800, 1600, 3200, 6400, 12000, 26000]
+
+# Indicator LED color per stage (same number of entries as dpi_stages).
+dpi_colors = ["#ff0000", "#00ff00", "#0000ff", "#ffff00", "#00ffff", "#ff00ff"]
+
+# The scroll/logo light. All sub-fields optional.
+[mice.1234567890.light]
+on = true
+mode = 1        # 1 = static (other modes: vendor effect list, device-dependent)
+color = "#7f44ff"
+speed = 4       # 0..9
+brightness = 7  # 0..9
+
 [debug]
 # Log level: trace, debug, info, warn, error (default: debug)
+
 log_level = "debug"
 
 # Set to true to log all detected USB HID devices on startup

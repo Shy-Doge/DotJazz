@@ -20,6 +20,14 @@ public sealed class HidStreamWrapper : IHidStream
     public Task WriteAsync(byte[] buf, CancellationToken ct = default)
         => Task.Run(() => _inner.Write(buf), ct);
 
+    public Task WriteReportAsync(byte reportId, byte[] data, CancellationToken ct = default)
+    {
+        var buf = new byte[data.Length + 1];
+        buf[0] = reportId;
+        data.CopyTo(buf, 1);
+        return Task.Run(() => _inner.Write(buf), ct);
+    }
+
     public Task<int> ReadAsync(byte[] buf, CancellationToken ct = default)
         => Task.Run(() => _inner.Read(buf), ct);
 

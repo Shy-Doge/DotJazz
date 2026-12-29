@@ -5,8 +5,10 @@
 
 Reverse-engineered **Ajazz keyboard protocols in C#** — RGB effects, key remapping,
 response level / sleep timer, time sync, and GIF upload to the small status screens
-some models carry. No official SDK, no vendor software: every byte here was derived
-from USB traffic captures and cross-checked against real hardware.
+some models carry — plus **Attack Shark mouse support** (the ControlHub protocol
+behind their vendor hub: DPI, report rate, battery, LED). No official SDK, no
+vendor software: every byte here was derived from USB traffic captures, vendor web
+apps and binaries, and cross-checked against real hardware.
 
 The repo ships three things:
 
@@ -49,6 +51,24 @@ They enumerate as different devices, hence separate entries below. Only the
 Adding a model = one small class declaring VID/PID, usage page and a feature
 bitmask — see [docs/keyboards.md](docs/keyboards.md).
 
+## Supported mice
+
+Same CLI, same hot-reloaded `config.toml` — mice live in `[mice.<id>]` tables.
+Mice speak the **ControlHub** protocol (the Attack Shark vendor hub / web app
+protocol, reverse-engineered in [docs/mouse-protocol.md](docs/mouse-protocol.md)).
+
+| Model | Connection | VID:PID | Protocol | Battery | DPI | Report rate | Light | Verified |
+|---|---|---|---|---|---|---|---|---|
+| Attack Shark R11 Ultra | 2.4 GHz / wired | `3554:FB44` (also FB43/F517/F50D/F510/F5F6/F515/F50E/F516) | ControlHub | ✅ | ✅ stages + colors | ✅ 125–8000 Hz | ✅ | ✅ |
+
+The R11 Ultra class covers every ControlHub mouse with the vendor's cid 124
+profile (PAW3395 sensor, up to 42000 DPI); the cid read during the handshake
+identifies the actual variant and is logged if it differs.
+
+Wireless note: when the mouse sleeps (idle), only the dongle answers — DotJazz
+logs "mouse is sleeping" and applies your config on the next poll once you
+move it.
+
 ## Quick start — CLI
 
 ```bash
@@ -73,6 +93,7 @@ a udev rule:
 # /etc/udev/rules.d/99-ajazz.rules
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="320f", MODE="0666"
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", MODE="0666"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3554", MODE="0666"   # Attack Shark mice
 ```
 
 ```bash

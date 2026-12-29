@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using DotJazz.Core;
 using DotJazz.Core.HidSharp;
@@ -10,13 +11,9 @@ using DotJazz.Core.Reports;
 using DotJazz.Core.Utils;
 
 // Register all supported keyboards
-//KeyboardRegistry.Register(new(0x320F, 0x505B, 0xFF1C, s => new Ak820(s),        ProductNameContains: "AK820"));
-//KeyboardRegistry.Register(new(0x0C45, 0x800A, 0xFF13, s => new F75Max(s),       ProductNameContains: "F75"));
-//KeyboardRegistry.Register(new(0x0C45, 0x8009, 0xFF13, s => new Ak35i(s),        ProductNameContains: "AK35"));
-//KeyboardRegistry.Register(new(0x0C45, 0x8009, 0xFF13, s => new Ak980(s),        ProductNameContains: "AK980"));
-//KeyboardRegistry.Register(new(0x0C45, 0xFEFE, 0xFF60, s => new Ak980Wireless(s),ProductNameContains: "AK980"));
-// Register all supported keyboards
 KeyboardRegistry.AutoRegister();
+// Register all supported mice
+MouseRegistry.AutoRegister();
 
 var enumerator = new HidDeviceEnumerator();
 
@@ -142,6 +139,8 @@ var log = loggerFactory.CreateLogger<KeyboardTask>();
 log.LogInformation("Starting DotJazz...");
 
 await using var task = new KeyboardTask(config, enumerator, log);
+var mouseLog = loggerFactory.CreateLogger("DotJazz.Mouse");
+await using var mouseTask = new MouseTask(config, enumerator, mouseLog);
 
 Console.CancelKeyPress += (_, e) =>
 {
@@ -151,7 +150,8 @@ Console.CancelKeyPress += (_, e) =>
     // app on a real threadpool, not single-threaded WASM. CancelKeyPress's
     // handler signature is sync void, so this can't be awaited directly.
     task.DisposeAsync().AsTask().GetAwaiter().GetResult();
+    mouseTask.DisposeAsync().AsTask().GetAwaiter().GetResult();
 };
 
-await task.RunAsync();
+await Task.WhenAll(task.RunAsync(), mouseTask.RunAsync());
 return 0;

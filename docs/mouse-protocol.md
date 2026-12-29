@@ -4,7 +4,10 @@ Reverse-engineered from the vendor's WebHID app (`https://controlhub.top/AttackS
 app bundle v1.2.0) plus its `cfg.json`/`sensor.json` device databases. Cross-checked
 against the Windows app (`ATTACK  SHARK MOUSE HUB.exe` + `HIDUsb.dll`, both analyzed
 in Ghidra; exports of `HIDUsb.dll` mirror the same command set) and the device's HID
-report descriptor. **Not yet verified against hardware.**
+report descriptor. **Verified against hardware** (Attack Shark R11 Ultra, cid 124 /
+mid 3, firmware v3.01 + dongle v2.02, wired via 2.4 GHz 8K dongle): identify, online
+check, battery, versions, profile, full 256-byte config read, DPI color write
+(confirmed on the LED and by flash re-read) all behave exactly as described below.
 
 Target device: Attack Shark mouse, VID `0x3554` (`Compx`), PIDs:
 
@@ -156,11 +159,29 @@ Other sensors differ (each has its own range table in `sensor.json`; 3955/XM use
 - Firmware upgrade files: `bin/Dongle-3554-FB44-124-*.bin` (dongle FW for our exact
   vid/pid/cid — OTA protocol uses cmds 176/177 + 64-byte packets, not needed for v1).
 
+## Hardware-verified behavior notes
+
+- **Wireless sleep:** when the mouse has been idle it powers down while the
+  dongle stays on the bus. `DeviceOnLine` then replies `online=0` and every
+  command that needs the mouse itself (battery, version, flash) goes
+  unanswered — only dongle-local ones (`EncryptionData` handshake,
+  `GetDongleVersion`) still reply. Moving the mouse wakes it. DotJazz logs
+  "mouse is sleeping" and applies config on the next poll once it answers.
+- Writes are confirmed by re-reading the flash image (the device persists
+  records immediately; no save/commit command needed).
+- Unused DPI stage slots (beyond the declared stage count at offset 2) hold
+  stale-but-checksummed data — cap stage decoding at the declared count.
+
 ## Open questions / TODO
 
-- [ ] Verify everything above against the physical mouse (read-only pass first).
+- [x] Verify the protocol against the physical mouse (read + write, R11 Ultra).
 - [ ] `StatusChanged` change-bit meanings: bit meanings partially observed
       (1=DPI stage, 2=report rate, 4=?, … b6: 1..16 various) — confirm empirically.
 - [ ] `EncryptionData` nonce semantics (session key for dongle? benign for reads?)
 - [ ] Firmware upgrade protocol (cmds `0xB0`/`0xB1`, state `0x5B`/`0x5A`) — later.
 - [ ] Macro/shortcut full semantics (key code tables) — later, when implementing remap UI.
+- [ ] WebHID studio support: Chrome exposes one `HIDDevice` per interface with
+    several vendor collections; the `usagePage` heuristic in `webhid.js` picks
+    the first vendor page, which happens to match (`FF05`) — but report-ID-based
+    collection selection would be more honest. Also add `3554` to the studio's
+    device filter.

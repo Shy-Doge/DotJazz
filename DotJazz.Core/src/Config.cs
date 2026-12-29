@@ -38,6 +38,10 @@ public sealed class AppConfig
 {
     /// <summary>Maps keyboard ID (ulong) → per-keyboard configuration.</summary>
     public Dictionary<ulong, KeyboardConfig> Keyboards { get; set; } = [];
+
+    /// <summary>Maps mouse ID (ulong) → per-mouse configuration.</summary>
+    public Dictionary<ulong, MouseConfig> Mice { get; set; } = [];
+
     public DebugConfig Debug { get; set; } = new();
     public HacksConfig Hacks { get; set; } = new();
 
@@ -61,6 +65,16 @@ public sealed class AppConfig
                     KeyRemaps     = ParseKeyRemaps(kbToml),
                 };
                 config.Keyboards[id] = kbConfig;
+            }
+        }
+
+        if (model.TryGetValue("mice", out var miceObj) && miceObj is TomlTable miceTable)
+        {
+            foreach (var (key, val) in miceTable)
+            {
+                if (!ulong.TryParse(key, out var id)) continue;
+                if (val is not TomlTable mouseToml) continue;
+                config.Mice[id] = MouseConfig.FromToml(mouseToml);
             }
         }
 

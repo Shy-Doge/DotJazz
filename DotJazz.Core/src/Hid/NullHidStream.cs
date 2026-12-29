@@ -14,6 +14,7 @@ public sealed class NullHidStream : IHidStream
     public int ReadTimeout { set { } }
 
     public Task WriteAsync(byte[] buf, CancellationToken ct = default) => Task.CompletedTask;
+    public Task WriteReportAsync(byte reportId, byte[] data, CancellationToken ct = default) => Task.CompletedTask;
     public Task<int> ReadAsync(byte[] buf, CancellationToken ct = default) => Task.FromResult(0);
     public Task SetFeatureAsync(byte[] buf, CancellationToken ct = default) => Task.CompletedTask;
     public Task GetFeatureAsync(byte[] buf, CancellationToken ct = default) => Task.CompletedTask;
