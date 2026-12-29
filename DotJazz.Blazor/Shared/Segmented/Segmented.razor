@@ -1,0 +1,16 @@
+@namespace DotJazz.Blazor.Shared
+@typeparam TValue
+@* Row of mutually-exclusive buttons. Unmatched attributes (style, class…)
+   land on the wrapper. Selecting raises SelectedChanged — pair it with
+   @bind-Selected or a handler. *@
+
+<div class="segmented" @attributes="Attributes">
+    @foreach (var (label, value) in Items)
+    {
+        var v = value;
+        <button class="@(EqualityComparer<TValue>.Default.Equals(value, Selected) ? "active" : "")"
+                disabled="@Disabled"
+                @onclick="() => SelectedChanged.InvokeAsync(v)">@label</button>
+    }
+</div>
+

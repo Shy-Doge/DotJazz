@@ -1,0 +1,91 @@
+@namespace DotJazz.Blazor.Shared
+@* Top-view preview of a ControlHub mouse, drawn to the R11 Ultra's
+   silhouette (shell, slim scroll wheel in its pocket, two flush thumb
+   buttons). The only light the hardware has is the DPI LED strip behind
+   the wheel pocket, so that is what glows — in the active stage's colour,
+   animated by the DPI effect mode. Clicking a stage pill below activates
+   it, like the button on the mouse. *@
+
+<div id="mouse" class="mouse-preview @FxClass" style="@FxStyle">
+    <svg class="mouse-body" viewBox="0 0 300 430" role="img" aria-label="@($"{Mouse.Name} preview")">
+        <defs>
+            <linearGradient id="m-shell" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="var(--key-top)"/>
+                <stop offset=".55" stop-color="var(--deck)"/>
+                <stop offset="1" stop-color="var(--key-bottom)"/>
+            </linearGradient>
+            <linearGradient id="m-wheel" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0" stop-color="var(--key-edge)"/>
+                <stop offset=".18" stop-color="var(--key-bottom)"/>
+                <stop offset=".4" stop-color="var(--key-top)"/>
+                <stop offset=".62" stop-color="var(--key-bottom)"/>
+                <stop offset="1" stop-color="var(--key-edge)"/>
+            </linearGradient>
+            <radialGradient id="m-sheen" cx=".5" cy=".38" r=".6">
+                <stop offset="0" stop-color="#ffffff" stop-opacity=".06"/>
+                <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+            </radialGradient>
+            <clipPath id="m-clip">
+                <path d="M150 8 C 244 8 254 60 254 172 L 254 246 C 254 334 207 412 150 412
+                         C 93 412 46 334 46 246 L 46 172 C 46 60 56 8 150 8 Z"/>
+            </clipPath>
+        </defs>
+        <path class="m-shell" d="M150 8 C 244 8 254 60 254 172 L 254 246 C 254 334 207 412 150 412
+                                 C 93 412 46 334 46 246 L 46 172 C 46 60 56 8 150 8 Z"/>
+        <ellipse cx="150" cy="280" rx="100" ry="112" fill="url(#m-sheen)" clip-path="url(#m-clip)"/>
+        @* finger split + plate seam *@
+        <path class="m-seam" d="M150 10 V 48"/>
+        <path class="m-seam" d="M47 200 Q150 242 253 200"/>
+        <rect class="m-port" x="136" y="9" width="28" height="5" rx="2.5"/>
+        @* thumb buttons: flush, clipped by the shell silhouette *@
+        <g clip-path="url(#m-clip)">
+            <rect class="m-sidebtn" x="38" y="146" width="21" height="44" rx="7"/>
+            <rect class="m-sidebtn" x="36" y="198" width="21" height="44" rx="7"/>
+        </g>
+        <rect class="m-well" x="132" y="52" width="36" height="96" rx="14"/>
+        <rect class="m-wheel" x="136" y="58" width="28" height="72" rx="14"/>
+        <g class="m-ribs">
+            <line x1="140" y1="70" x2="160" y2="70"/>
+            <line x1="140" y1="80" x2="160" y2="80"/>
+            <line x1="140" y1="90" x2="160" y2="90"/>
+            <line x1="140" y1="100" x2="160" y2="100"/>
+            <line x1="140" y1="110" x2="160" y2="110"/>
+            <line x1="140" y1="120" x2="160" y2="120"/>
+        </g>
+        <g class="m-led"><rect x="139" y="152" width="22" height="5" rx="2.5"/></g>
+        @* Invisible per-button hit zones — same hover tooltip +
+           click-to-remap flow as the keyboard caps. Clipped to the
+           shell so the thumb zones can't spill off the silhouette.
+           Thumb order: upper = forward (index 4), lower = back (3),
+           per the vendor's cfg.json key map. *@
+        <g clip-path="url(#m-clip)">
+            <path class="m-hit" d="M150 8 C 56 8 46 60 46 172 L 47 200 Q 99 221 150 221 Z"
+                  data-tip="@Tip(0)" @onclick="() => OnButtonClick.InvokeAsync(0)"/>
+            <path class="m-hit" d="M150 8 C 244 8 254 60 254 172 L 253 200 Q 201 221 150 221 Z"
+                  data-tip="@Tip(1)" @onclick="() => OnButtonClick.InvokeAsync(1)"/>
+            <rect class="m-hit" x="132" y="52" width="36" height="96" rx="14"
+                  data-tip="@Tip(2)" @onclick="() => OnButtonClick.InvokeAsync(2)"/>
+            <rect class="m-hit" x="36" y="146" width="23" height="44" rx="7"
+                  data-tip="@Tip(4)" @onclick="() => OnButtonClick.InvokeAsync(4)"/>
+            <rect class="m-hit" x="34" y="198" width="23" height="44" rx="7"
+                  data-tip="@Tip(3)" @onclick="() => OnButtonClick.InvokeAsync(3)"/>
+        </g>
+    </svg>
+    <div class="dpi-strip" title="DPI stages — click to switch">
+        @if (Mouse.Settings is { } ms)
+        {
+            @for (int i = 0; i < ms.DpiStages.Length; i++)
+            {
+                var idx = i;
+                var st = ms.DpiStages[idx];
+                <button type="button"
+                        class="dpi-pill @(idx == ms.ActiveDpiStage ? "active" : "")"
+                        style="--dot-color:@Format.Hex(st.Color)"
+                        @onclick="() => OnStageActivate.InvokeAsync(idx)">
+                    <span class="d"></span><span class="v">@StageLabel(idx, st.X)</span>
+                </button>
+            }
+        }
+    </div>
+</div>
+

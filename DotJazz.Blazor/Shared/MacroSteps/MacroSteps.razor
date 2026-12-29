@@ -1,0 +1,30 @@
+@namespace DotJazz.Blazor.Shared
+@* The macro-step list both macro editors share: numbered press/release
+   rows with the gap-after editor and a remove button. Rows arrive
+   normalised (MacroStepRow) — the wire models stay with the callers. *@
+
+<div class="macro-steps @(Recording ? "recording" : "")">
+    @if (Steps.Count == 0)
+    {
+        <div class="empty">@(Recording ? "Recording — type on your keyboard…" : "No steps yet — record, or insert a mouse click below.")</div>
+    }
+    else
+    {
+        @for (int i = 0; i < Steps.Count; i++)
+        {
+            var idx = i;
+            var st = Steps[idx];
+            <div class="macro-step @(st.Press ? "" : "rel")">
+                <span class="ms-i">@(idx + 1)</span>
+                <span class="ms-kind">@(st.Press ? "press" : "release")</span>
+                <span class="ms-key">@st.Label</span>
+                <span class="ms-d">gap after</span>
+                <input class="ms-in" type="number" min="0" max="65535" value="@st.Delay" disabled="@Recording"
+                       @onchange="e => SetDelayAsync(idx, e)" />
+                <span class="ms-d">ms</span>
+                <button class="ms-x" disabled="@Recording" @onclick="() => OnRemove.InvokeAsync(idx)">✕</button>
+            </div>
+        }
+    }
+</div>
+

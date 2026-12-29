@@ -1,0 +1,13 @@
+@namespace DotJazz.Blazor.Shared
+@* One collapsible sidebar panel: title bar with chevron, animated body.
+   The open state lives in the page (it is persisted), this only renders. *@
+
+<div class="section @(Open ? "" : "closed") @ExtraClass">
+    <div class="panel-title collapsible" @onclick="OnToggle">
+        @Title<Chevron />
+    </div>
+    <div class="section-body"><div class="section-inner">
+        @ChildContent
+    </div></div>
+</div>
+

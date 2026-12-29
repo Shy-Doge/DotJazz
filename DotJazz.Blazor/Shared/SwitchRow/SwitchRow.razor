@@ -1,0 +1,9 @@
+@namespace DotJazz.Blazor.Shared
+@* Toggle switch with its label. *@
+
+<div class="switch-row">
+    <button type="button" role="switch" aria-checked="@Checked"
+            class="switch @(Checked ? "on" : "")" @onclick="OnToggle"></button>
+    <span>@Label</span>
+</div>
+

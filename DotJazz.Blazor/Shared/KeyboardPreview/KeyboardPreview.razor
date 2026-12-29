@@ -1,0 +1,65 @@
+@namespace DotJazz.Blazor.Shared
+@* The keyboard deck: every key is a stack of glow layers whose colours and
+   animations come from the custom properties on the wrapper (Class/Style,
+   computed by the caller) and per-key --fx-* properties emitted below.
+   index.html's view script owns #keyboard by id — the element and its
+   child layer order are contractual, keep them. *@
+
+<div id="keyboard" class="@Class" style="@Style">
+    @for (int r = 0; r < KeyboardLayout.Rows.Count; r++)
+    {
+        var row = KeyboardLayout.Rows[r];
+        <div class="krow">
+            @for (int c = 0; c < row.Count; c++)
+            {
+                var key = row[c];
+                @if (key.IsGap)
+                {
+                    <div class="kgap"></div>
+                }
+                else if (key.IsNavGap)
+                {
+                    <div class="w-1" style="visibility:hidden"></div>
+                }
+                else
+                {
+                    var isTall = key.Class?.Contains("h-2") == true;
+                    var fx = KeyFxStyle(row, c, r);
+                    @if (isTall)
+                    {
+                        <div class="key-slot">
+                            <div class="key @key.Class @(Remappable ? "remappable" : "") @(IsRemapped(key) ? "remapped" : "")"
+                                 style="@fx" data-tip="@Tip(key)" data-keycode="@key.HidCode?.ToString("x2")"
+                                 @onclick="() => OnKeyClick.InvokeAsync(key)">
+                                <div class="glow"></div>
+                                <div class="underglow"></div>
+                                <span class="legend">@key.Label</span>
+                                <div class="halo"></div>
+                                @* Colourful's second colour tank. Hidden unless
+                                   that effect is on, and appended last so the
+                                   four layers above keep the child indices
+                                   index.html's flash() destructures. *@
+                                <div class="glow tankb"></div>
+                                <div class="underglow tankb"></div>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="key @key.Class @(Remappable ? "remappable" : "") @(IsRemapped(key) ? "remapped" : "")"
+                             style="@fx" data-tip="@Tip(key)" data-keycode="@key.HidCode?.ToString("x2")"
+                             @onclick="() => OnKeyClick.InvokeAsync(key)">
+                            <div class="glow"></div>
+                            <div class="underglow"></div>
+                            <span class="legend">@key.Label</span>
+                            <div class="halo"></div>
+                            <div class="glow tankb"></div>
+                            <div class="underglow tankb"></div>
+                        </div>
+                    }
+                }
+            }
+        </div>
+    }
+</div>
+

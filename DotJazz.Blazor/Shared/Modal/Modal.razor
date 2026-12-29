@@ -1,0 +1,14 @@
+@namespace DotJazz.Blazor.Shared
+@* Modal chrome: click-outside closes, the panel swallows its own clicks,
+   the header carries the title and the ✕. Content goes in ChildContent. *@
+
+<div class="modal-overlay" @onclick="OnClose">
+    <div class="modal @(Wide ? "modal-wide" : "")" @onclick:stopPropagation="true">
+        <div class="modal-header">
+            <h2>@Title</h2>
+            <button class="modal-close" @onclick="OnClose">✕</button>
+        </div>
+        @ChildContent
+    </div>
+</div>
+

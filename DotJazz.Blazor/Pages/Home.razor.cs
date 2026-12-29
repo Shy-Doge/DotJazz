@@ -5,6 +5,7 @@ using Microsoft.JSInterop;
 using System.Reflection;
 using DotJazz.Blazor.Models;
 using DotJazz.Blazor.Services;
+using DotJazz.Blazor.Shared;
 using DotJazz.Core.Enums;
 using DotJazz.Core.Keyboards;
 using DotJazz.Core.Mice;
@@ -13,8 +14,9 @@ using DotJazz.Core.Utils;
 namespace DotJazz.Blazor.Pages;
 
 /// <summary>
-/// Code-behind for Home.razor. The Chevron RenderFragment deliberately stays
-/// in Home.razor — Razor template literals only compile inside .razor files.
+/// Code-behind for Home.razor. The repeated UI shapes (sections, modals,
+/// pickers, sliders, previews) live in components under Shared/ — this file
+/// keeps device-facing state and handlers.
 /// </summary>
 public partial class Home
 {
@@ -370,11 +372,6 @@ public partial class Home
     private string CurrentEffectLabel =>
         EffectChoices.FirstOrDefault(c => c.Effect == _effect).Label ?? "Static";
 
-    private void OnEffectDropdownKey(KeyboardEventArgs e)
-    {
-        if (e.Key == "Escape") _effectMenuOpen = false;
-    }
-
     private void OnEffectPicked(Effect effect)
     {
         _effectMenuOpen = false;
@@ -466,76 +463,6 @@ public partial class Home
         }
     }
 
-    // Per-key hue offset so the spectrum reads as ONE rainbow across the
-    // board instead of an identical rainbow on every key. Based on the key's
-    // physical x position (cumulative width units in the row) plus a small
-    // per-row shift.
-    private static double WidthUnits(KeyDef k)
-    {
-        if (k.Class is { } cls)
-            foreach (var tok in cls.Split(' '))
-                if (tok.StartsWith("w-") && double.TryParse(tok[2..].Replace('_', '.'), out var u))
-                    return u;
-        return 1;
-    }
-
-    // Widest row, in key units — used to place the board's centre.
-    private static readonly double BoardWidthUnits =
-        KeyboardLayout.Rows.Select(r => r.Sum(WidthUnits)).DefaultIfEmpty(1).Max();
-
-    // Stable per-key 0…1. Rain and glitter need randomness that survives a
-    // re-render, otherwise every colour change re-shuffles the board.
-    private static double KeyJitter(int row, int col)
-    {
-        int h = (row * 73856093) ^ (col * 19349663);
-        h = (h ^ (h >> 13)) * 1274126177;
-        return ((h ^ (h >> 16)) & 0xFFFF) / (double)0xFFFF;
-    }
-
-    // Per-key animation inputs, emitted once as custom properties so CSS can
-    // place an effect anywhere on the board.
-    //
-    // Position cannot be derived in CSS: .krow's children mix .kgap divs, hidden
-    // nav spacers, .key-slot wrappers and bare .key divs, so an element's child
-    // index has no relation to its column — and a tall key inside .key-slot is
-    // only ever that slot's first child, so it never matched at all.
-    //
-    //   --fx-hue  phase for a rainbow spread, from x plus a small per-row shift.
-    //             Spectrum deliberately ignores it — there the whole board is one
-    //             colour at a time. Kept for the spread-colour effects (Colourful)
-    //             still to come.
-    //   --fx-x    cumulative width units from the left edge. Ripples uses this and
-    //             --fx-y directly as its ring's coordinate space: JS copies the
-    //             pressed key's own pair onto #keyboard, so the distance is
-    //             consistent no matter what the units mean.
-    //   --fx-y    row index. One row is unit+gap of travel and one --fx-x step is
-    //             too (widths plus their gaps), so the two axes are the same scale
-    //             and the ring comes out round.
-    //   --fx-d    distance from the board centre, in units. Nothing reads it, and a
-    //             radial effect is exactly where this space breaks: gaps are not
-    //             counted, so a 4-key numpad row accumulates four widths while the
-    //             20-key row above it accumulates twenty, and the same --fx-d lands at
-    //             very different physical distances. Outward measures real geometry.
-    //   --fx-r    stable 0…1 jitter
-    //
-    // All unitless except the hue; CSS multiplies them into delays. Note these are
-    // width units with no gaps counted, so they are a consistent space for measuring
-    // *between* keys, but not a physical x: rows with different key counts put the
-    // same --fx-x at different places on the deck. Falling needs the real thing and
-    // measures it with getBoundingClientRect.
-    private static string KeyFxStyle(List<KeyDef> row, int col, int rowIdx)
-    {
-        double x = 0;
-        for (int j = 0; j < col; j++) x += WidthUnits(row[j]);
-
-        double dx = x + WidthUnits(row[col]) / 2 - BoardWidthUnits / 2;
-        double dy = rowIdx - (KeyboardLayout.Rows.Count - 1) / 2.0;
-        double hue = -(x * 24 + rowIdx * 12);   // ~20 units wide → ~1.3 spectra across the board
-
-        return FormattableString.Invariant(
-            $"--fx-hue:{hue:F0}deg;--fx-x:{x:F2};--fx-y:{rowIdx};--fx-d:{Math.Sqrt(dx * dx + dy * dy):F2};--fx-r:{KeyJitter(rowIdx, col):F3}");
-    }
-
     // Color input fires oninput dozens of times per drag. A full Blazor
     // re-render per event (120-key preview + :root accent + glow recomputes)
     // is what lagged, so the pump pushes the new color straight to the DOM
@@ -591,18 +518,18 @@ public partial class Home
         catch { return "transparent"; }
     }
 
-    private void OnSpeedChanged(ChangeEventArgs e)
+    private void OnSpeedChanged(int v)
     {
         // Slider reads left→right as slow→fast; the Speed enum counts the
         // other way (Fastest = 0).
-        Session.Rgb.Speed = (Speed)(5 - int.Parse(e.Value?.ToString() ?? "2"));
+        Session.Rgb.Speed = (Speed)(5 - v);
         ScheduleApplyRgb();
         ScheduleSave();
     }
 
-    private void OnBrightnessChanged(ChangeEventArgs e)
+    private void OnBrightnessChanged(int v)
     {
-        Session.Rgb.Brightness = (Brightness)int.Parse(e.Value?.ToString() ?? "4");
+        Session.Rgb.Brightness = (Brightness)v;
         ScheduleApplyRgb();
         ScheduleSave();
     }
@@ -630,6 +557,10 @@ public partial class Home
         catch (OperationCanceledException) { }
     }
 
+    // Direction picker — this protocol only knows left/right (see field hint).
+    private static readonly (string Label, Direction Dir)[] DirectionModes =
+        [("→", Direction.LeftToRight), ("←", Direction.RightToLeft)];
+
     private void SetDirection(Direction dir)
     {
         Session.Rgb.Direction = dir;
@@ -637,19 +568,18 @@ public partial class Home
         _ = Session.ApplyRgbAsync();
     }
 
-    private void OnResponseLevelChanged(ChangeEventArgs e)
+    private void OnResponseLevelChanged(int v)
     {
-        Session.ResponseLevel = (ResponseLevel)int.Parse(e.Value?.ToString() ?? "3");
+        Session.ResponseLevel = (ResponseLevel)v;
         ScheduleSave();
         _ = Session.ApplyResponseLevelAsync();
     }
 
     private static readonly SleepTime[] SleepSteps = [SleepTime.Never, SleepTime.OneMinute, SleepTime.FiveMinutes, SleepTime.ThirtyMinutes];
 
-    private void OnSleepChanged(ChangeEventArgs e)
+    private void OnSleepChanged(int v)
     {
-        var idx = int.Parse(e.Value?.ToString() ?? "0");
-        Session.SleepTime = SleepSteps[idx];
+        Session.SleepTime = SleepSteps[Math.Clamp(v, 0, SleepSteps.Length - 1)];
         ScheduleSave();
         _ = Session.ApplyResponseLevelAsync();
     }
@@ -663,8 +593,6 @@ public partial class Home
         SleepTime.ThirtyMinutes => "30 min",
         _ => "Never",
     };
-
-    private static int Pct(int value, int min, int max) => max == min ? 0 : (int)(100.0 * (value - min) / (max - min));
 
     private static string ResponseLevelHint(int level) => level switch
     {
@@ -790,6 +718,10 @@ public partial class Home
             _showGifModal = false;
     }
 
+    // Preview highlight: key carries a remap or a macro binding.
+    private bool KeyIsRemapped(KeyDef k) =>
+        k.KeyIndex is int i && (Session.KeyRemaps.ContainsKey(i) || Session.KeyMacroBinds.ContainsKey(i));
+
     // Hover tooltip for the preview: key name, plus "→ X" when remapped.
     private string KeyTooltip(KeyDef key)
     {
@@ -885,6 +817,8 @@ public partial class Home
     // NOT in the macro editor: the board stores it in the key slot.
 
     private bool _remapMacroTab;                  // keycodes (false) / macros (true)
+    private static readonly (string Label, bool Macros)[] RemapTabs =
+        [("Key", false), ("Run macro", true)];
     private int? _remapMacroSel;                  // slot shown selected
     private MacroPlay _remapMacroPlay = MacroPlay.Once;
     private int _remapMacroCount = 1;
@@ -965,6 +899,11 @@ public partial class Home
         _kbMacroSteps.Add(new KeyboardMacroStep(MacroStepKind.MouseDown, bit, 0));
         _kbMacroSteps.Add(new KeyboardMacroStep(MacroStepKind.MouseUp, bit, 0));
     }
+
+    // Editor rows for the shared MacroSteps component.
+    private List<MacroStepRow> KbStepRows() =>
+        [.. _kbMacroSteps.Select(s => new MacroStepRow(
+            s.Kind is MacroStepKind.KeyDown or MacroStepKind.MouseDown, KbStepLabel(s), s.DelayMs))];
 
     private void RemoveKbMacroStep(int idx)
     {
@@ -1156,22 +1095,21 @@ public partial class Home
     private string DpiLabelFor(int stage, int saved)
         => _dpiDrag.TryGetValue(stage, out var drag) ? drag.ToString() : saved.ToString();
 
-    private void OnDpiDrag(int stage, ChangeEventArgs e)
-        => _dpiDrag[stage] = ParseStep(e, DpiTable(Session.Mouse!), 0);
+    private void OnDpiDrag(int stage, int pos)
+        => _dpiDrag[stage] = ParseStep(pos, DpiTable(Session.Mouse!), 0);
 
-    private async Task OnDpiCommit(int stage, ChangeEventArgs e)
+    private async Task OnDpiCommit(int stage, int pos)
     {
         var m = Session.Mouse;
         _dpiDrag.Remove(stage);
         if (m?.Settings is null) return;
-        var dpi = ParseStep(e, DpiTable(m), m.Settings.DpiStages[stage].X);
+        var dpi = ParseStep(pos, DpiTable(m), m.Settings.DpiStages[stage].X);
         if (dpi != m.Settings.DpiStages[stage].X)
             await Session.ApplyDpiStageAsync(stage, dpi);
     }
 
-    private int ParseStep(ChangeEventArgs e, int[] steps, int fallback)
-        => int.TryParse(e.Value?.ToString(), out var pos) && pos >= 0 && pos < steps.Length
-            ? steps[pos] : fallback;
+    private static int ParseStep(int pos, int[] steps, int fallback)
+        => pos >= 0 && pos < steps.Length ? steps[pos] : fallback;
 
     private async Task OnActivateStage(int stage)
     {
@@ -1188,6 +1126,10 @@ public partial class Home
     private static IEnumerable<int> AvailableReportRates(AjazzMouse m)
         => m.SupportedReportRates.Where(hz => hz <= m.ConnectionMaxReportRate);
 
+    private static IEnumerable<(string Label, int Hz)> RateChoices(AjazzMouse m)
+        => AvailableReportRates(m).Select(hz => ($"{hz} Hz", hz));
+
+    // Polling-rate ceiling and link kind for the hint under the picker.
     private static int ConnMaxHz(AjazzMouse m) => m.ConnectionMaxReportRate;
     private static string ConnKind(AjazzMouse m) => m.ConnectionType.IsWired() ? "wired" : "2.4 GHz";
     private static string ConnLabel(AjazzMouse m) => m.ConnectionType.IsWired()
@@ -1200,6 +1142,11 @@ public partial class Home
         if (Session.Mouse?.Settings is { } s && s.ReportRateHz == hz) return;
         await Session.ApplyReportRateAsync(hz);   // Changed-event re-render shows device truth
     }
+
+    // Mode picker for the DPI light field. Selecting Off (0) mirrors the
+    // device-off state; the vendor's own gating is in DpiLightDim.
+    private static readonly (string Label, int Mode)[] DpiLightModes =
+        [("Off", 0), ("Always On", 1), ("Breathing", 2)];
 
     private async Task OnDpiLightModeAsync(int mode)
     {
@@ -1215,40 +1162,47 @@ public partial class Home
         }
     }
 
-    private void OnFxLevelInput(ChangeEventArgs e)
-        => _fxLevel = ClampInt(e, 1, 10) ?? _fxLevel;
+    private void OnFxLevelInput(int v) => _fxLevel = Math.Clamp(v, 1, 10);
 
-    private void OnFxSpeedInput(ChangeEventArgs e)
-        => _fxSpeed = ClampInt(e, 1, 5) ?? _fxSpeed;
+    private void OnFxSpeedInput(int v) => _fxSpeed = Math.Clamp(v, 1, 5);
 
-    private async Task OnDpiLightBrightnessAsync(ChangeEventArgs e)
+    private async Task OnDpiLightBrightnessAsync(int level)
     {
-        var level = ClampInt(e, 1, 10) ?? Session.MouseFx.BrightnessLevel;
         _fxLevel = null;
         if (level != Session.MouseFx.BrightnessLevel)
             await Session.ApplyDpiLightBrightnessAsync(level);
     }
 
-    private async Task OnDpiLightSpeedAsync(ChangeEventArgs e)
+    private async Task OnDpiLightSpeedAsync(int speed)
     {
-        var speed = ClampInt(e, 1, 5) ?? Session.MouseFx.Speed;
         _fxSpeed = null;
         if (speed != Session.MouseFx.Speed)
             await Session.ApplyDpiLightSpeedAsync(speed);
     }
 
-    private static int? ClampInt(ChangeEventArgs e, int min, int max)
-        => int.TryParse(e.Value?.ToString(), out var v) ? Math.Clamp(v, min, max) : null;
-
     private async Task OnRefreshMouse() => await Session.RefreshMouseAsync();
 
     // ---- Mouse sensor / advanced / remap / profiles ----
 
+    // Gear-count picker walks the model's stage range (2..MaxDpiStages).
+    private static IEnumerable<(string Label, int Count)> GearChoices(AjazzMouse m)
+        => Enumerable.Range(2, m.MaxDpiStages - 1).Select(n => (n.ToString(), n));
+
+    private static readonly (string Label, int Mode)[] SensorModes = [("LP", 0), ("HP", 1)];
+
+    private static readonly (string Label, bool On)[] LongRangeModes = [("Off", false), ("On", true)];
+
+    private static readonly (string Label, int Mode)[] ReceiverModes =
+        [("Report rate", 1), ("Battery", 2), ("Warning only", 3)];
+
+    private static readonly (string Label, int Profile)[] ProfileModes =
+        [("1", 0), ("2", 1), ("3", 2), ("4", 3)];
+
     // 3950-sensor LOD table (vendor locale LODOptions."3950" — the code is the
     // raw flash value, NOT a linear mm step). Other vendors' mice would key off
     // their own sensor string; there is only one model class today.
-    private static IReadOnlyList<(int Code, string Label)> LodOptions()
-        => [(3, "0.7 mm"), (1, "1 mm"), (2, "2 mm")];
+    private static IReadOnlyList<(string Label, int Code)> LodChoices()
+        => [("0.7 mm", 3), ("1 mm", 1), ("2 mm", 2)];
 
     // Vendor LightOffTimeOptions: raw sleep codes → labels.
     private static readonly (int Code, string Label)[] MouseSleepTable =
@@ -1257,10 +1211,11 @@ public partial class Home
         (30, "5 min"), (60, "10 min"), (90, "15 min"),
     ];
 
-    private static IEnumerable<(int Code, string Label)> MouseSleepOptions(int current)
-        => MouseSleepTable.Any(o => o.Code == current)
+    private static IEnumerable<(string Label, int Code)> MouseSleepChoices(int current)
+        => (MouseSleepTable.Any(o => o.Code == current)
             ? MouseSleepTable
-            : [.. MouseSleepTable, ((int)current, $"Custom ({current})")];
+            : [.. MouseSleepTable, ((int)current, $"Custom ({current})")])
+            .Select(o => (o.Label, o.Code));
 
     private static readonly string[] MapButtonNames =
         ["Left Button", "Right Button", "Middle Button", "Back Button", "Forward Button"];
@@ -1499,6 +1454,11 @@ public partial class Home
         _macroSteps.Add(new MouseMacroStep(false, 4, bit, 0));
     }
 
+    // Editor rows for the shared MacroSteps component.
+    private List<MacroStepRow> MouseStepRows() =>
+        [.. _macroSteps.Select(s =>
+            new MacroStepRow(s.Press, MouseMacroKeys.Label(s.KeyType, s.Value), s.DelayAfterMs))];
+
     private void RemoveMacroStep(int idx)
     {
         if (idx >= 0 && idx < _macroSteps.Count) _macroSteps.RemoveAt(idx);
@@ -1575,13 +1535,11 @@ public partial class Home
         {
             if (Session.Mouse?.Settings is not { } s || s.DpiStages.Length == 0)
                 return "--dpi-color:transparent";
-            var color = Hex(s.DpiStages[Math.Clamp(s.ActiveDpiStage, 0, s.DpiStages.Length - 1)].Color);
+            var color = Format.Hex(s.DpiStages[Math.Clamp(s.ActiveDpiStage, 0, s.DpiStages.Length - 1)].Color);
             // Light off on the device = nothing lit on the preview. No dash, no glow.
             if (!s.DpiEffect.On) return "--dpi-color:transparent";
             var dur = 4.4 - s.DpiEffect.Speed * 0.62;                               // 3.8s … 1.3s
             return $"--dpi-color:{color}; --dpi-dur:{dur:F1}s";
         }
     }
-
-    private static string Hex(Color c) => $"#{c.R:x2}{c.G:x2}{c.B:x2}";
 }

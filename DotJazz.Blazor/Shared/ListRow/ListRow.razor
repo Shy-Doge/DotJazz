@@ -1,0 +1,10 @@
+@namespace DotJazz.Blazor.Shared
+@* One selectable row in a modal picker list: label plus the right-aligned
+   code/note column. Used by the keycode, macro-bind, mouse-action and
+   DPI-lock lists. *@
+
+<div class="list-item @(Selected ? "selected" : "")" @onclick="OnClick">
+    <span>@Label</span>
+    <span class="code">@Code</span>
+</div>
+

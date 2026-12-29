@@ -1,0 +1,12 @@
+@namespace DotJazz.Blazor.Shared
+@* One sidebar row: name, current target, chevron. Used by the button
+   remap, macro-slot and keyboard-macro panels. A null Tip omits the
+   hover attribute entirely. *@
+
+<button type="button" class="map-row @(Remapped ? "remapped" : "")"
+        data-tip="@Tip" @onclick="OnClick">
+    <span class="map-name">@Name</span>
+    <span class="map-target">@Target</span>
+    <Chevron />
+</button>
+
