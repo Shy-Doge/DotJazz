@@ -106,11 +106,7 @@ internal static class MacroImageCommand
 
     private static void CheckStep(KeyboardMacroStep s)
     {
-        // Fn (0xAF) cannot be replayed; mouse buttons travel as bits.
-        var ok = s.IsMouse
-            ? s.Code is 0x01 or 0x02 or 0x04
-            : s.Code >= 0x04 && s.Code != 0xAF;
-        if (!ok)
+        if (!s.IsValid())
             throw new ArgumentException($"Macro step code 0x{s.Code:x2} cannot be stored on the keyboard.");
     }
 }

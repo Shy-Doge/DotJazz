@@ -29,6 +29,12 @@ public enum MacroStepKind : byte
 public readonly record struct KeyboardMacroStep(MacroStepKind Kind, byte Code, ushort DelayMs)
 {
     public bool IsMouse => Kind is MacroStepKind.MouseDown or MacroStepKind.MouseUp;
+
+    /// <summary>Wire validity: Fn (0xAF) cannot be replayed, and mouse
+    /// buttons travel as bits 01 L / 02 R / 04 M.</summary>
+    public bool IsValid() => IsMouse
+        ? Code is 0x01 or 0x02 or 0x04
+        : Code >= 0x04 && Code != 0xAF;
 }
 
 /// <summary>A macro slot's content. Name is display-only (never sent).</summary>

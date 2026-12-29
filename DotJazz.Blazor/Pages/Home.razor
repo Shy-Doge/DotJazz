@@ -906,10 +906,22 @@
                             </button>
                         }
                     </div>
+                    <div style="display:flex;gap:8px;margin-top:8px">
+                        <button class="btn" @onclick="ExportMacrosAsync">⇓ Export all</button>
+                        <label class="btn import-btn">
+                            ⇑ Import
+                            <InputFile OnChange="OnMacrosImportSelected" accept=".json,application/json" />
+                        </label>
+                    </div>
+                    @if (_macroIoMessage is not null)
+                    {
+                        <div class="hint @(_macroIoOk ? "" : "error-hint")" style="margin-top:8px">@_macroIoMessage</div>
+                    }
                     <div class="hint">
                         Macros live in the keyboard's flash and follow the board between
                         computers. To trigger one, click a key on the layout and pick
-                        <b>Run macro</b>.
+                        <b>Run macro</b>. Export keeps the names — the keyboard itself
+                        only stores steps.
                     </div>
 
                     </div></div>
@@ -1357,6 +1369,7 @@
                 <button class="btn @(_kbMacroRecording ? "btn-danger" : "")" @onclick="ToggleKbMacroRecordAsync">
                     @(_kbMacroRecording ? "■ Stop recording" : "● Record keystrokes")
                 </button>
+                <button class="btn" disabled="@(_kbMacroSteps.Count == 0)" @onclick="ExportKbMacroAsync">⇓ Export</button>
                 <span style="flex:1"></span>
                 @if (Session.KeyboardMacros[_kbMacroSlot] is not null)
                 {

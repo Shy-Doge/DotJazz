@@ -1003,6 +1003,94 @@ public partial class Home
         if (ok) { _showKbMacroEditor = false; ScheduleSave(); }
     }
 
+    // ---- Macro library file ("dotjazz.macros") ----
+    // Names never travel on the wire, so a file is the only way a macro —
+    // with its name — leaves the machine it was written on. Import never
+    // overwrites: an entry takes its own slot when free, else the first
+    // free one; macros the board can't store (Fn, bogus mouse bits) and
+    // entries past the last free slot are dropped and counted.
+
+    private string? _macroIoMessage;
+    private bool _macroIoOk;
+
+    private async Task ExportMacrosAsync() =>
+        await JS.InvokeVoidAsync("DotJazzFiles.download",
+            $"dotjazz-macros-{DateTime.Now:yyyyMMdd-HHmmss}.json",
+            MacroFile.ToJson(MacroFile.FromSlots(Session.KeyboardMacros)));
+
+    /// <summary>Export the editor's current draft (saved or not) as a
+    /// one-macro file, filed under its original slot.</summary>
+    private async Task ExportKbMacroAsync()
+    {
+        if (_kbMacroSteps.Count == 0) return;
+        var slots = new KeyboardMacro?[StudioSession.KeyboardMacroSlots];
+        slots[_kbMacroSlot] = new KeyboardMacro(_kbMacroName.Trim(), _kbMacroSteps);
+        await JS.InvokeVoidAsync("DotJazzFiles.download",
+            $"dotjazz-macro-{MacroFile.Slugify(_kbMacroName, _kbMacroSlot)}.json",
+            MacroFile.ToJson(MacroFile.FromSlots(slots)));
+    }
+
+    private async Task OnMacrosImportSelected(InputFileChangeEventArgs e)
+    {
+        _macroIoMessage = null;
+        MacroFile? file = null;
+        try
+        {
+            using var reader = new StreamReader(e.File.OpenReadStream(maxAllowedSize: 256 * 1024));
+            file = MacroFile.FromJson(await reader.ReadToEndAsync());
+        }
+        catch (Exception ex)
+        {
+            _macroIoOk = false;
+            _macroIoMessage = $"Could not read {e.File.Name}: {ex.Message}";
+        }
+
+        if (file is null && _macroIoMessage is null)
+        {
+            _macroIoOk = false;
+            _macroIoMessage = "That file isn't a DotJazz macro export.";
+        }
+        else if (file is not null)
+        {
+            var (placed, dropped) = PlaceImportedMacros(file);
+            _macroIoOk = placed > 0;
+            _macroIoMessage = placed > 0
+                ? $"Imported {placed} macro(s)" + (dropped > 0 ? $" — {dropped} dropped (no free slot or not storeable)." : ".")
+                : "Nothing imported — no valid macro or no free slot.";
+            if (placed > 0)
+            {
+                ScheduleSave();
+                if (Session.IsConnected) await Session.PushMacrosAsync();
+            }
+        }
+        StateHasChanged();
+    }
+
+    private (int Placed, int Dropped) PlaceImportedMacros(MacroFile file)
+    {
+        int placed = 0, dropped = 0;
+        var entries = file.ToSlots();
+        for (int i = 0; i < entries.Count; i++)
+        {
+            if (file.Macros[i] is null) continue;      // hole in the file
+            if (entries[i] is not { } m) { dropped++; continue; }
+            int slot = i < Session.KeyboardMacros.Length && Session.KeyboardMacros[i] is null
+                ? i : FreeKbMacroSlot();
+            if (slot < 0) { dropped++; continue; }
+            Session.KeyboardMacros[slot] =
+                m with { Name = MouseMacroCodec.TrimToBytes(m.Name.Trim(), 30) };
+            placed++;
+        }
+        return (placed, dropped);
+    }
+
+    private int FreeKbMacroSlot()
+    {
+        for (int i = 0; i < Session.KeyboardMacros.Length; i++)
+            if (Session.KeyboardMacros[i] is null) return i;
+        return -1;
+    }
+
     // ---- Clock sync ----
     private bool _syncingClock;
 
