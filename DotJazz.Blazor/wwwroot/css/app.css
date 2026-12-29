@@ -899,15 +899,52 @@ html.light #keyboard{ --legend-lit: color-mix(in srgb, var(--key-color, var(--in
 
 /* ---------- SIDEBAR ---------- */
 aside{
-  width:340px; flex-shrink:0;
-  background:var(--glass);
-  backdrop-filter:blur(14px) saturate(1.15);
-  -webkit-backdrop-filter:blur(14px) saturate(1.15);
+  width:var(--rail-w,340px); flex-shrink:0;
+  /* Same structure as the stage notification cards (alpha fade + blur 6),
+     but washed dark instead of brand red: the theme's --glass token at the
+     top, thinning toward the bottom, so the dark theme reads dark and the
+     light theme keeps its white glass. */
+  background:linear-gradient(180deg, var(--glass), color-mix(in srgb, var(--glass) 40%, transparent));
+  backdrop-filter:blur(6px);
+  -webkit-backdrop-filter:blur(6px);
   border-left:1px solid var(--line);
   padding:26px 24px 30px;
   overflow-y:auto;
   min-height:0;
   display:flex; flex-direction:column;
+  transition:width .25s ease, padding .25s ease, opacity .2s ease;
+}
+
+/* Floating sidebar chrome (pure JS: DotJazzRail in index.html — the grip
+   drags the width via --rail-w, the toggle collapses the rail; both states
+   persist in localStorage). Fixed positioning keeps them out of Blazor's
+   render tree, so re-renders never touch them. */
+.rail-grip{
+  position:fixed; top:0; bottom:0; z-index:40; cursor:col-resize; touch-action:none;
+  left:calc(100vw - var(--rail-w,340px) - 4px); width:9px;
+}
+.rail-grip::after{
+  content:""; position:absolute; top:0; bottom:0; left:3px; width:2px;
+  background:transparent; transition:background .15s;
+}
+.rail-grip:hover::after, body.rail-drag .rail-grip::after{ background:var(--steel-dim); }
+body.rail-collapsed .rail-grip{ display:none; }
+body.rail-drag{ cursor:col-resize; user-select:none; }
+body.rail-drag aside, body.rail-drag .rail-toggle{ transition:none; }
+
+.rail-toggle{
+  position:fixed; z-index:45; top:92px;
+  right:calc(var(--rail-w,340px) + 14px);
+  transition:right .25s ease;
+}
+body.rail-collapsed .rail-toggle{ right:16px; }
+.rail-toggle svg{ transition:transform .25s ease; }
+/* Expanded: chevron points right — pushes the panel away. Collapsed it
+   flips to point left — pulls it back out. */
+body.rail-collapsed .rail-toggle svg{ transform:rotate(180deg); }
+body.rail-collapsed aside{
+  width:0; padding-left:0; padding-right:0; opacity:0;
+  overflow:hidden; border-left-color:transparent;
 }
 
 /* Pinned to the bottom of the sidebar when content is short; scrolls with
@@ -1071,7 +1108,12 @@ hr.div{
      page-level overflow:hidden with no way to reach it. */
   .workspace{ flex-direction:column; overflow-y:auto; }
   .stage{ flex:none; overflow:visible; }
-  aside{ width:100%; border-left:none; border-top:1px solid var(--line); overflow-y:visible; }
+  /* Stacked: the rail is full width and neither floating control applies. */
+  .rail-grip, .rail-toggle{ display:none; }
+  aside, body.rail-collapsed aside{
+    width:100%; padding:26px 24px 30px; opacity:1; overflow:visible;
+    border-left:none; border-top:1px solid var(--line);
+  }
   :root{ --unit:32px; --gap:4px; }
 }
 
