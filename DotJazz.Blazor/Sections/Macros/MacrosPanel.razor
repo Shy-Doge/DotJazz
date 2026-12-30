@@ -1,0 +1,99 @@
+@namespace DotJazz.Blazor.Sections
+@implements IDisposable
+@inject StudioSession Session
+@inject SectionState Sections
+@inject IJSRuntime JS
+
+@* Keyboard macros module — the AK980 flash-table list, the dotjazz.macros
+   file round-trip, and the slot editor modal. The board can't read macros
+   back, so the slots live on the session (+ browser settings) and every
+   save re-streams the whole table. The remap modal binds keys to these
+   slots straight off Session.KeyMacroBinds/KeyboardMacros — no edge here. *@
+                <Section Title="Macros" Open="@Sections.IsOpen("kmacro")" OnToggle='() => Sections.Toggle("kmacro")'>
+                    <div class="map-rows">
+                        @for (int i = 0; i < StudioSession.KeyboardMacroSlots; i++)
+                        {
+                            var slot = i;
+                            var m = Session.KeyboardMacros[slot];
+                            var bound = Session.KeyMacroBinds.Values.Count(b => b.Slot == slot) > 0;
+                            <MapRow Name="@($"M{slot + 1}")"
+                                    Target="@(m is not null
+                                        ? $"{(string.IsNullOrEmpty(m.Name) ? "unnamed" : m.Name)} · {m.Steps.Count} steps{(bound ? "" : " · unbound")}"
+                                        : "empty")"
+                                    Remapped="@(m is not null && bound)"
+                                    OnClick="() => OpenKbMacroEditor(slot)" />
+                        }
+                    </div>
+                    <div style="display:flex;gap:8px;margin-top:8px">
+                        <button class="btn" @onclick="ExportMacrosAsync"><Export /> Export all</button>
+                        <label class="btn import-btn">
+                            <Import /> Import
+                            <InputFile OnChange="OnMacrosImportSelected" accept=".json,application/json" />
+                        </label>
+                    </div>
+                    @if (_macroIoMessage is not null)
+                    {
+                        <div class="hint @(_macroIoOk ? "" : "error-hint")" style="margin-top:8px">@_macroIoMessage</div>
+                    }
+                    <div class="hint">
+                        Macros live in the keyboard's flash and follow the board between
+                        computers. To trigger one, click a key on the layout and pick
+                        <b>Run macro</b>. Export keeps the names — the keyboard itself
+                        only stores steps.
+                    </div>
+                </Section>
+
+@* ===================== Keyboard macro editor modal =====================
+   Slot editor for the AK980's flash macro table (100-slot directory, we
+   surface M1–M10). Steps are captured live with the mouse panel's
+   recorder or inserted as click pairs; the wire clamps pauses to 10 ms.
+   Play mode is NOT here — it lives on the key binding (remap modal,
+   "Run macro"). Saving re-streams the whole table: the firmware has no
+   incremental macro write. Names are labels kept in the browser; the
+   wire carries steps alone. *@
+@if (_showKbMacroEditor)
+{
+    <Modal Title="@($"Macro M{_kbMacroSlot + 1}")" Wide OnClose="CloseKbMacroEditor">
+        <div class="field">
+            <label>Name</label>
+            <input class="search-input" maxlength="30" placeholder="Macro name (a label — not stored on the board)"
+                   @bind="_kbMacroName" @bind:event="oninput" disabled="@_kbMacroRecording" />
+        </div>
+
+        <div class="field">
+            <label>Steps <span class="macro-steps-count">@(_kbMacroSteps.Count)</span></label>
+            <MacroSteps Steps="@KbStepRows()" Recording="@_kbMacroRecording"
+                        OnSetDelay="@(((int Index, int DelayMs) t) => SetKbMacroStepDelay(t.Index, t.DelayMs))" OnRemove="RemoveKbMacroStep" />
+        </div>
+
+        <div class="macro-insert">
+            <span>Insert:</span>
+            @foreach (var (label, bit) in new (string, byte)[] { ("Left", 0x01), ("Right", 0x02), ("Middle", 0x04) })
+            {
+                <button class="btn" disabled="@_kbMacroRecording"
+                        @onclick="() => InsertKbMacroMouse(bit)">@label click</button>
+            }
+            <button class="btn" disabled="@(_kbMacroRecording || _kbMacroSteps.Count == 0)" @onclick="() => _kbMacroSteps.Clear()">Clear steps</button>
+        </div>
+
+        <div class="modal-actions">
+            <button class="btn @(_kbMacroRecording ? "btn-danger" : "")" @onclick="ToggleKbMacroRecordAsync">
+                @(_kbMacroRecording ? "■ Stop recording" : "● Record keystrokes")
+            </button>
+            <button class="btn" disabled="@(_kbMacroSteps.Count == 0)" @onclick="ExportKbMacroAsync"><Export /> Export</button>
+            <span style="flex:1"></span>
+            @if (Session.KeyboardMacros[_kbMacroSlot] is not null)
+            {
+                <button class="btn btn-danger" disabled="@(_kbMacroBusy || _kbMacroRecording)" @onclick="DeleteKbMacroAsync">Delete macro</button>
+            }
+            <button class="btn btn-primary" disabled="@(_kbMacroBusy || _kbMacroRecording || _kbMacroSteps.Count == 0)" @onclick="SaveKbMacroAsync">
+                @(_kbMacroBusy ? "Saving…" : "Save macro")
+            </button>
+        </div>
+        <div class="hint">
+            Saving is a flash write that re-streams every macro on the
+            keyboard. Bind the result to a key with the layout's remap
+            modal (<b>Run macro</b>).
+        </div>
+    </Modal>
+}

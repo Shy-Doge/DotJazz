@@ -900,19 +900,32 @@ html.light #keyboard{ --legend-lit: color-mix(in srgb, var(--key-color, var(--in
 /* ---------- SIDEBAR ---------- */
 aside{
   width:var(--rail-w,340px); flex-shrink:0;
-  /* Same structure as the stage notification cards (alpha fade + blur 6),
-     but washed dark instead of brand red: the theme's --glass token at the
-     top, thinning toward the bottom, so the dark theme reads dark and the
-     light theme keeps its white glass. */
+  /* Non-scrolling shell: the content scrolls inside .side-scroll so the
+     glass layer below stays pinned. (The glass also can't live on this
+     element: backdrop-filter makes an ancestor the containing block for
+     position:fixed descendants, and the section modules render their modals
+     inside the sidebar — trapped, they painted at the aside's scrolled
+     offset, invisible.) */
+  position:relative;
+  overflow:hidden;
+  min-height:0;
+  display:flex; flex-direction:column;
+  transition:width .25s ease, opacity .2s ease;
+}
+.side-scroll{
+  flex:1; min-height:0; overflow-y:auto;
+  padding:26px 24px 30px;
+  display:flex; flex-direction:column;
+}
+/* The glass layer: blurred page beneath, crisp --glass gradient over it,
+   then the divider — the same paint order the aside used to do element-
+   locally, just without trapping the modals (see aside comment). */
+aside::before{
+  content:""; position:absolute; inset:0; z-index:-1; pointer-events:none;
   background:linear-gradient(180deg, var(--glass), color-mix(in srgb, var(--glass) 40%, transparent));
   backdrop-filter:blur(6px);
   -webkit-backdrop-filter:blur(6px);
   border-left:1px solid var(--line);
-  padding:26px 24px 30px;
-  overflow-y:auto;
-  min-height:0;
-  display:flex; flex-direction:column;
-  transition:width .25s ease, padding .25s ease, opacity .2s ease;
 }
 
 /* Floating sidebar chrome (pure JS: DotJazzRail in index.html — the grip
@@ -1111,9 +1124,12 @@ hr.div{
   /* Stacked: the rail is full width and neither floating control applies. */
   .rail-grip, .rail-toggle{ display:none; }
   aside, body.rail-collapsed aside{
-    width:100%; padding:26px 24px 30px; opacity:1; overflow:visible;
-    border-left:none; border-top:1px solid var(--line);
+    width:100%; opacity:1; overflow:visible;
   }
+  /* Stacked: the workspace scrolls, so the inner rail must not — and the
+     divider turns horizontal (it rides the glass layer, see aside::before). */
+  .side-scroll{ overflow:visible; }
+  aside::before{ border-left:none; border-top:1px solid var(--line); }
   :root{ --unit:32px; --gap:4px; }
 }
 
@@ -1139,7 +1155,7 @@ hr.div{
   /* The zoom cluster is the stage's only corner control — keep it clear of
      the sticky edge now that the stage is short. */
   .view-ctrl{ right:10px; bottom:8px; }
-  aside{ padding:18px 16px 26px; }
+  .side-scroll{ padding:18px 16px 26px; }
 }
 
 #blazor-error-ui {

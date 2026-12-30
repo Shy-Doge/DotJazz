@@ -1,0 +1,93 @@
+@namespace DotJazz.Blazor.Sections
+@implements IDisposable
+@inject StudioSession Session
+@inject SectionState Sections
+
+@* Screen panel module — OLED info, image upload (wired only) and clock sync,
+   with its modal. No OnChanged: nothing here persists to settings. Home
+   keeps the kb.Screen gating; the upload/progress state is all local. *@
+@if (Session.Keyboard is { } kb)
+{
+    <Section Title="Screen" Open="@Sections.IsOpen("screen")" OnToggle='() => Sections.Toggle("screen")'>
+        <div class="screen-actions">
+            @* GifUpload is per-connection: the AK980 takes images
+               on the cable, but the radio's 33-byte frames can't
+               carry them (the vendor app hides it too). *@
+            @if (kb.Features.HasFlag(KeyboardFeatures.GifUpload))
+            {
+                <button class="gif-upload-btn" @onclick="OpenGifModal">
+                    <Import /><span>Upload Image</span>
+                </button>
+            }
+            @if (kb.Features.HasFlag(KeyboardFeatures.TimeSync))
+            {
+                <button class="btn sync-clock-btn" disabled="@_syncingClock" @onclick="OnSyncClockClick">
+                    <Clock /> @(_syncingClock ? "Syncing…" : "Sync Clock")
+                </button>
+            }
+        </div>
+        <div class="hint">@(kb.Features.HasFlag(KeyboardFeatures.GifUpload)
+            ? $"{kb.Screen!.Width}×{kb.Screen.Height}, up to {kb.Screen.MaxGifFrames} frames · "
+            : "")Sync Clock sends your computer's time.</div>
+    </Section>
+}
+
+@* ===================== Screen image upload modal ===================== *@
+@if (_showGifModal)
+{
+    <Modal Title="Upload Image" OnClose="CloseGifModal">
+        @if (_gifFileName is null)
+        {
+            @* Formats both ImageSharp and the browser's <img> can decode, so
+               the preview always shows something. TIFF and TGA decode on our
+               side but Chrome cannot render them, so they are left out. *@
+            <label class="dropzone">
+                <InputFile OnChange="OnGifFileSelected" accept=".gif,.png,.jpg,.jpeg,.bmp,.webp" />
+                <span class="dz-icon">⇪</span>
+                <span>Drop an image here or click to browse</span>
+                <span class="dz-hint">@(Session.Keyboard?.Screen is { } s ? $"{s.Width}×{s.Height} · GIF, PNG, JPEG, BMP, WebP · up to {s.MaxGifFrames} frames" : "")</span>
+            </label>
+        }
+        else
+        {
+            <div class="gif-preview">
+                @if (_gifPreviewDataUri is not null)
+                {
+                    <img src="@_gifPreviewDataUri" alt="@_gifFileName" />
+                }
+                <div class="meta">
+                    <span class="fname">@_gifFileName</span>
+                    <span>@(_gifSizeBytes / 1024) KB</span>
+                </div>
+            </div>
+
+            @if (Session.GifUploadProgress is { } progress)
+            {
+                <div class="progress-track"><div class="progress-fill" style="width:@((int)(progress * 100))%"></div></div>
+                <div class="progress-label"><span>@(Session.GifUploadPhase ?? "Uploading…")</span><span>@((int)(progress * 100))%</span></div>
+                @if (Session.GifUploadPhase == "Converting…")
+                {
+                    <div class="hint" style="margin-top:8px">Decoding and resizing every frame — big animations can take a few seconds. Not stuck!</div>
+                }
+            }
+        }
+
+        @if (_gifReadError is not null)
+        {
+            <div class="hint error-hint" style="margin-top:12px">@_gifReadError</div>
+        }
+
+        @if (Session.LastError is not null)
+        {
+            <div class="hint error-hint" style="margin-top:12px">@Session.LastError</div>
+        }
+
+        <div class="modal-actions">
+            <button class="btn" @onclick="CloseGifModal" disabled="@(Session.GifUploadProgress is not null)">Cancel</button>
+            <button class="btn btn-primary" @onclick="ConfirmGifUpload"
+                    disabled="@(_gifData is null || Session.GifUploadProgress is not null)">
+                @(Session.GifUploadProgress is not null ? "Uploading…" : "Upload")
+            </button>
+        </div>
+    </Modal>
+}

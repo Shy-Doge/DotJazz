@@ -1,0 +1,403 @@
+@namespace DotJazz.Blazor.Sections
+@implements IDisposable
+@inject StudioSession Session
+@inject SectionState Sections
+@inject IJSRuntime JS
+
+@* Mouse panel module — every ControlHub section (device, performance, DPI,
+   light, sensor, advanced, remap, macros, receiver, profiles) plus the button
+   remap and macro editor modals. All state is either Session.Mouse truth or
+   local drafts; nothing persists to settings. Home's deck preview reaches the
+   remap/tooltip/stage helpers through a component ref. *@
+@{
+    var mouse = Session.Mouse;
+}
+@if (mouse is not null)
+{
+            <Section Title="Device" Open="@Sections.IsOpen("device")" OnToggle='() => Sections.Toggle("device")'>
+                @if (Session.MouseAsleep)
+                {
+                    <div class="sleep-note">
+                        <span class="sleep-ic">◐</span>
+                        <span>The wireless mouse is asleep — the receiver answers, the mouse doesn't.
+                              Move it and hit Refresh.</span>
+                    </div>
+                    <button class="btn" style="margin-top:10px" @onclick="OnRefreshMouse">Refresh</button>
+                }
+                else if (mouse.Settings is { } dev)
+                {
+                    @if (mouse.Features.HasFlag(MouseFeatures.Battery) && Session.MouseBattery is { } batt)
+                    {
+                        <div class="field">
+                            <label>Battery <span class="val">@(batt.LevelPercent?.ToString() ?? "?")%@(batt.Charging ? " · charging" : "")</span></label>
+                            <div class="batt-track"><div class="batt-fill @(batt.LevelPercent <= 15 ? "low" : "") @(batt.Charging ? "charging" : "")"
+                                 style="width:@(Math.Clamp(batt.LevelPercent ?? 0, 0, 100))%"></div></div>
+                        </div>
+                    }
+
+                    <div class="info-grid">
+                        @if (mouse.Features.HasFlag(MouseFeatures.Version) && Session.MouseFirmwareVersion is string fw)
+                        {
+                            <span class="k">Firmware</span><span class="v">@fw</span>
+                        }
+                        @if (mouse.Features.HasFlag(MouseFeatures.DongleInfo) && Session.MouseDongleVersion is string dv)
+                        {
+                            <span class="k">Receiver</span><span class="v">@dv</span>
+                        }
+                        <span class="k">Connection</span><span class="v">@ConnLabel(mouse)</span>
+                        <span class="k">Variant</span><span class="v">cid @mouse.Cid · mid @mouse.Mid</span>
+                    </div>
+
+                    <button class="btn" style="margin-top:12px" @onclick="OnRefreshMouse">Refresh</button>
+                }
+                else
+                {
+                    <div class="hint">Could not read the config image — Refresh retries.</div>
+                }
+            </Section>
+            <hr class="div" />
+
+            @if (mouse.Settings is not null && !Session.MouseAsleep)
+            {
+                <Section Title="Performance" Open="@Sections.IsOpen("perf")" OnToggle='() => Sections.Toggle("perf")'
+                         ExtraClass="@(_rateMenuOpen ? "menu-open" : "")">
+                    <div class="field">
+                        <label>Polling Rate</label>
+                        <Dropdown Items="@RateChoices(mouse)" Selected="@_mouseRate"
+                                  ToggleLabel="@($"{_mouseRate} Hz")" @bind-Open="_rateMenuOpen"
+                                  SelectedChanged="@((int hz) => OnRatePickedAsync(hz))" />
+                        <div class="hint">Higher rates drain the battery faster. The @(ConnMaxHz(mouse)) Hz ceiling comes from the current @ConnKind(mouse) link.</div>
+                    </div>
+                </Section>
+                <hr class="div" />
+
+                <Section Title="DPI Stages" Open="@Sections.IsOpen("mdpi")" OnToggle='() => Sections.Toggle("mdpi")'>
+                    <div class="dpi-rows">
+                        @for (int i = 0; i < mouse.Settings.DpiStages.Length; i++)
+                        {
+                            var idx = i;
+                            var st = mouse.Settings.DpiStages[idx];
+                            <div class="dpi-row @(idx == mouse.Settings.ActiveDpiStage ? "active" : "")">
+                                <button type="button" class="dpi-radio" title="Make active"
+                                        @onclick="() => OnActivateStage(idx)"></button>
+                                <RangeSlider Min="0" Max="@(DpiStepCount(mouse) - 1)" Value="@DpiSliderIndex(mouse, idx)"
+                                             OnInput="v => OnDpiDrag(idx, v)" OnCommit="v => OnDpiCommit(idx, v)" />
+                                <span class="dpi-num">@DpiLabelFor(idx, st.X)</span>
+                                <span class="dpi-dot-wrap" title="Stage colour — shown on the mouse LED">
+                                    <input type="color" value="@Format.Hex(st.Color)" aria-label="Stage @(idx + 1) colour"
+                                           @onchange="e => OnDpiColorAsync(idx, e)" />
+                                </span>
+                            </div>
+                        }
+                    </div>
+                    <div class="hint">The active stage lights the mouse LED in its colour. Sliders quantise to the values the @mouse.MaxDpi sensor can encode.</div>
+                </Section>
+                <hr class="div" />
+
+                <Section Title="DPI Light" Open="@Sections.IsOpen("dlight")" OnToggle='() => Sections.Toggle("dlight")'>
+                    <div class="field">
+                        <label>Mode</label>
+                        <Segmented Items="DpiLightModes" Selected="@(FxOn ? FxMode : 0)"
+                                   SelectedChanged="@((int mode) => OnDpiLightModeAsync(mode))" />
+                    </div>
+
+                    <div class="field @(DpiLightDim("brightness") ? "field-disabled" : "")">
+                        <label>Brightness <span class="val">@FxLevel</span></label>
+                        <RangeSlider Min="1" Max="10" Value="@FxLevel" Disabled="@DpiLightDim("brightness")"
+                                     OnInput="OnFxLevelInput" OnCommit="OnDpiLightBrightnessAsync" />
+                    </div>
+
+                    <div class="field @(DpiLightDim("speed") ? "field-disabled" : "")">
+                        <label>Speed <span class="val">@FxSpeed</span></label>
+                        <RangeSlider Min="1" Max="5" Value="@FxSpeed" Disabled="@DpiLightDim("speed")"
+                                     OnInput="OnFxSpeedInput" OnCommit="OnDpiLightSpeedAsync" />
+                        <div class="hint">Always On lights the LED at a steady level; Breathing fades it in and out. Both use the active stage's colour.</div>
+                    </div>
+                </Section>
+                <hr class="div" />
+
+                <Section Title="Sensor" Open="@Sections.IsOpen("msensor")" OnToggle='() => Sections.Toggle("msensor")'>
+                    <div class="field">
+                        <label>Gear Count <span class="val">@mouse.Settings.DpiStageCount</span></label>
+                        <Segmented Items="@GearChoices(mouse)" Selected="@mouse.Settings.DpiStageCount"
+                                   SelectedChanged="@((int count) => Session.ApplyMaxDpiStagesAsync(count))" />
+                        <div class="hint">How many DPI stages the DPI button cycles through. Hidden stages keep their values when you bring the count back up.</div>
+                    </div>
+
+                    <div class="field">
+                        <label>Lift-Off Distance</label>
+                        <Segmented Items="@LodChoices()" Selected="@mouse.Settings.Lod"
+                                   SelectedChanged="@((int code) => Session.ApplyLodAsync(code))" />
+                        <div class="hint">Max distance between mouse feet and pad before tracking stops.</div>
+                    </div>
+
+                    <div class="field">
+                        <label>Sensor Performance</label>
+                        <Segmented Items="SensorModes" Selected="@mouse.Settings.SensorMode"
+                                   SelectedChanged="@((int mode) => Session.ApplySensorModeAsync(mode))" />
+                        <div class="hint">LP saves battery; HP tracks at full speed. Wired operation above 1 kHz switches to its own mode automatically.</div>
+                    </div>
+
+                    <div class="field">
+                        <label>Tracking Corrections</label>
+                        <div class="mouse-toggles">
+                            <SwitchRow Label="Motion sync" Checked="@mouse.Settings.MotionSync"
+                                       OnToggle="() => Session.ApplyMotionSyncAsync(!mouse.Settings.MotionSync)" />
+                            <SwitchRow Label="Straight-line correction" Checked="@mouse.Settings.AngleSnap"
+                                       OnToggle="() => Session.ApplyAngleSnapAsync(!mouse.Settings.AngleSnap)" />
+                            <SwitchRow Label="Ripple correction" Checked="@mouse.Settings.Ripple"
+                                       OnToggle="() => Session.ApplyRippleAsync(!mouse.Settings.Ripple)" />
+                        </div>
+                        <div class="hint">Motion sync steadies the pointer in fast swipes; straight-line correction helps draw lines; ripple correction removes wavy jitter at speed.</div>
+                    </div>
+                </Section>
+                <hr class="div" />
+
+                <Section Title="Advanced" Open="@Sections.IsOpen("madv")" OnToggle='() => Sections.Toggle("madv")'>
+                    <div class="field">
+                        <label>Key de-shake delay <span class="val">@mouse.Settings.DebounceMs ms</span></label>
+                        <RangeSlider Min="0" Max="15" Value="@Math.Clamp(mouse.Settings.DebounceMs, 0, 15)"
+                                     OnCommit="@(ms => Session.ApplyDebounceAsync(Math.Clamp(ms, 0, 15)))" />
+                        <div class="hint">Raising it steadies the switches; lowering it below the double-click threshold causes phantom doubles.</div>
+                    </div>
+
+                    <div class="field">
+                        <label>Mouse sleep time</label>
+                        <Segmented Items="@MouseSleepChoices(mouse.Settings.SleepTime)"
+                                   Selected="@mouse.Settings.SleepTime"
+                                   SelectedChanged="@((int code) => Session.ApplySleepTimeAsync(code))" />
+                        <div class="hint">Idle time before the mouse drops into low-power sleep.</div>
+                    </div>
+
+                    @if (mouse.Features.HasFlag(MouseFeatures.LongRange))
+                    {
+                        <div class="field">
+                            <label>Long Distance Mode</label>
+                            <Segmented Items="LongRangeModes" Selected="@(Session.MouseLongRange ?? false)"
+                                       SelectedChanged="@((bool on) => Session.ApplyLongRangeAsync(on))" />
+                            <div class="hint">Stronger radio against interference at range — costs battery.</div>
+                        </div>
+                    }
+                </Section>
+                <hr class="div" />
+
+                @if (mouse.Features.HasFlag(MouseFeatures.Remap))
+                {
+                    <Section Title="Button Remap" Open="@Sections.IsOpen("mmap")" OnToggle='() => Sections.Toggle("mmap")'>
+                        <div class="map-rows">
+                            @for (int i = 0; i < MapButtonNames.Length; i++)
+                            {
+                                var btn = i;
+                                var remapped = !IsDefaultMap(btn, CurrentMap(btn));
+                                <MapRow Name="@MapButtonNames[btn]"
+                                        Target="@(remapped ? MapLabel(CurrentMap(btn)) : "default")"
+                                        Remapped="@remapped" Tip="@MouseTip(btn)"
+                                        OnClick="() => OnMouseButtonClicked(btn)" />
+                            }
+                        </div>
+                        <div class="hint">Mappings live on the mouse — they follow it between computers. Key-combination remaps are still on our roadmap; macro recordings live in the panel below.</div>
+                    </Section>
+                    <hr class="div" />
+
+                    @* One macro slot rides with each assignable button (flash
+                       768 + 384·button). The panel reads them on expand and the
+                       editor records/edits in place; saving also binds the
+                       button, so there is no separate assign step. *@
+                    <Section Title="Macros" Open="@Sections.IsOpen("mmacro")" OnToggle="OnMacrosToggled">
+                        @if (Session.MouseMacros is null)
+                        {
+                            <button class="btn" disabled="@_macroBusy" @onclick="ScanMacrosAsync">
+                                @(_macroBusy ? "Scanning…" : "Scan macro slots on the mouse")
+                            </button>
+                            <div class="hint">Each assignable button carries its own recording — name, repeat mode and up to 70 steps — stored on the mouse itself.</div>
+                        }
+                        else
+                        {
+                            <div class="map-rows">
+                                @for (int i = 0; i < MapButtonNames.Length; i++)
+                                {
+                                    var btn = i;
+                                    var mac = btn < Session.MouseMacros.Count ? Session.MouseMacros[btn] : null;
+                                    var has = mac is { IsEmpty: false };
+                                    var bound = CurrentMap(btn).Type == MouseKeyType.Macro;
+                                    <MapRow Name="@MapButtonNames[btn]"
+                                            Target="@(has
+                                                ? $"{(string.IsNullOrEmpty(mac!.Name) ? "unnamed" : mac.Name)} · {mac.Steps.Length} steps{(bound ? "" : " · unbound")}"
+                                                : "empty")"
+                                            Remapped="@(has && bound)"
+                                            OnClick="() => OpenMacroEditorAsync(btn)" />
+                                }
+                            </div>
+                            <div class="hint">Record with your keyboard, or insert mouse clicks. Saving writes the slot and assigns the button in one step.</div>
+                        }
+                    </Section>
+                    <hr class="div" />
+                }
+
+                @if (mouse.Features.HasFlag(MouseFeatures.DongleRgb) && Session.MouseDongleRgb is { } rgb)
+                {
+                    <Section Title="Receiver LED" Open="@Sections.IsOpen("mrx")" OnToggle='() => Sections.Toggle("mrx")'>
+                        <div class="field">
+                            <label>Status indication</label>
+                            <Segmented Items="ReceiverModes" Selected="@((int)rgb.Mode)"
+                                       SelectedChanged="@((int mode) => Session.ApplyDongleRgbModeAsync((byte)mode))" />
+                            <div class="hint">
+                                @(rgb.Mode switch
+                                {
+                                    1 => "Red 125 Hz, blue 250, yellow 500, orange 1 k, purple 2 k, green 4 k, cyan 8 k.",
+                                    3 => "Dark until the mouse battery runs low, then flashing red.",
+                                    _ => "Green ≥75%, orange below that, red at ≤15%.",
+                                })
+                            </div>
+                        </div>
+                    </Section>
+                    <hr class="div" />
+                }
+
+                @if (mouse.Features.HasFlag(MouseFeatures.Profiles))
+                {
+                    <Section Title="Profiles" Open="@Sections.IsOpen("mprof")" OnToggle='() => Sections.Toggle("mprof")'>
+                        <div class="field">
+                            <label>Configuration</label>
+                            <Segmented Items="ProfileModes" Selected="@(Session.MouseProfile ?? 0)"
+                                       SelectedChanged="@((int prof) => Session.SwitchProfileAsync(prof))" />
+                            <div class="hint">Every configuration keeps its own DPI, rate and mappings on the mouse.</div>
+                        </div>
+
+                        <div class="field">
+                            <button class="btn btn-danger" disabled="@_factoryBusy"
+                                    @onclick="OnFactoryResetAsync">
+                                @(_factoryBusy ? "Resetting…" : _confirmFactory ? "Really reset everything?" : "Restore factory settings")
+                            </button>
+                        </div>
+                    </Section>
+                }
+            }
+}
+
+@* ===================== Mouse button remap modal =====================
+   Same flow as the keyboard's: click a button on the preview (or a row in
+   the sidebar panel), pick an action, it lands in the mouse's flash.
+   Macros/combinations still come with their editors. *@
+@if (_showMouseMapModal && Session.Mouse is not null)
+{
+    <Modal Title="Remap Button" Wide OnClose="CloseMouseMapModal">
+        <div class="remap-target">
+            <div class="key remap-cap"><span class="legend">@MapButtonNames[_mouseMapBtn]</span></div>
+            <span class="remap-arrow">→</span>
+            @if (CurrentMap(_mouseMapBtn) is var cur && !IsDefaultMap(_mouseMapBtn, cur))
+            {
+                <div class="key remap-cap remap-to"><span class="legend">@MapLabel(cur)</span></div>
+                <span>currently remapped — pick an action to change it</span>
+            }
+            else
+            {
+                <div class="key remap-cap ghost"><span class="legend">default</span></div>
+                <span>choose what this button does</span>
+            }
+        </div>
+
+        @if (!_mouseMapLockSub)
+        {
+            <input class="search-input" placeholder="Search actions…" @bind="_mouseMapSearch" @bind:event="oninput" />
+
+            <div class="function-list">
+                @{ var acts = FilteredMouseActions(); }
+                @if (!acts.Any())
+                {
+                    <div class="empty">No matches.</div>
+                }
+                else
+                {
+                    @foreach (var grp in acts.GroupBy(a => a.Group))
+                    {
+                        @if (grp.Key.Length > 0)
+                        {
+                            <div class="map-group">@grp.Key</div>
+                        }
+                        @foreach (var (group, label, fn) in grp)
+                        {
+                            <ListRow Label="@label"
+                                     Code="@(fn.Type == MouseKeyType.DpiLock ? "pick dpi" : $"{fn.Type}/0x{fn.Param:x4}")"
+                                     Selected="@(SameMap(cur, fn))" OnClick="() => OnMouseActionPicked(fn)" />
+                        }
+                    }
+                }
+            </div>
+        }
+        else
+        {
+            <div class="hint" style="margin-bottom:10px">
+                DPI Lock sends this resolution while assigned, independent of the DPI stage cycling.
+            </div>
+            <div class="function-list map-values">
+                @foreach (var v in DpiLockValues)
+                {
+                    <ListRow Label="@v.ToString()" Code="dpi"
+                             Selected="@(cur.Type == MouseKeyType.DpiLock && cur.Param == v)"
+                             OnClick="() => OnMouseLockPicked(v)" />
+                }
+            </div>
+            <button class="btn" style="margin-top:12px" @onclick="() => _mouseMapLockSub = false">← Back</button>
+        }
+
+        <div class="modal-actions">
+            <button class="btn btn-danger" @onclick="ClearMouseMapAsync">
+                ✕ Clear remap — restore @MapButtonNames[_mouseMapBtn] default
+            </button>
+        </div>
+    </Modal>
+}
+
+@* ===================== Mouse macro editor modal =====================
+   Per-button recording. Steps are captured live from the keyboard (the
+   gap between events lands on the preceding step, exactly like the wire
+   format) or inserted as mouse-click pairs. Save writes the 384-byte
+   slot and binds the button (KeyFunction 6) in one operation. *@
+@if (_showMacroEditor)
+{
+    <Modal Title="@($"Macro — {MapButtonNames[_macroBtn]}")" Wide OnClose="CloseMacroEditor">
+        <div class="field">
+            <label>Name</label>
+            <input class="search-input" maxlength="30" placeholder="Macro name (≤30 characters)"
+                   @bind="_macroName" @bind:event="oninput" disabled="@_macroRecording" />
+        </div>
+
+        <div class="field">
+            <label>Repeat</label>
+            <Segmented Items="MacroLoops" @bind-Selected="_macroLoop" Disabled="@_macroRecording" />
+            @if (_macroLoop == 0)
+            {
+                <input class="search-input macro-count" type="number" min="1" max="250"
+                       @bind="_macroCount" disabled="@_macroRecording" />
+            }
+        </div>
+
+        <div class="field">
+            <label>Steps <span class="macro-steps-count">@(_macroSteps.Count)/@MouseMacroCodec.MaxSteps</span></label>
+            <MacroSteps Steps="@MouseStepRows()" Recording="@_macroRecording"
+                        OnSetDelay="@(((int Index, int DelayMs) t) => SetMacroStepDelay(t.Index, t.DelayMs))" OnRemove="RemoveMacroStep" />
+        </div>
+
+        <div class="macro-insert">
+            <span>Insert:</span>
+            @foreach (var (label, bit) in MacroMouseKeys)
+            {
+                <button class="btn" disabled="@(_macroRecording || _macroSteps.Count + 2 > MouseMacroCodec.MaxSteps)"
+                        @onclick="() => InsertMacroMouse(bit)">@label click</button>
+            }
+            <button class="btn" disabled="@(_macroRecording || _macroSteps.Count == 0)" @onclick="() => _macroSteps.Clear()">Clear steps</button>
+        </div>
+
+        <div class="modal-actions">
+            <button class="btn @(_macroRecording ? "btn-danger" : "")" @onclick="ToggleMacroRecordAsync">
+                @(_macroRecording ? "■ Stop recording" : "● Record keystrokes")
+            </button>
+            <span style="flex:1"></span>
+            <button class="btn btn-danger" disabled="@(_macroBusy || _macroRecording)" @onclick="DeleteMacroAsync">Delete macro</button>
+            <button class="btn btn-primary" disabled="@(_macroBusy || _macroRecording || _macroSteps.Count == 0)" @onclick="SaveMacroAsync">
+                @(_macroBusy ? "Saving…" : "Save & assign")
+            </button>
+        </div>
+    </Modal>
+}

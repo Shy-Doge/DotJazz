@@ -4,6 +4,7 @@
 @page "/{*path}"
 @inject StudioSession Session
 @inject SettingsService Settings
+@inject SectionState Sections
 @inject IJSRuntime JS
 @implements IDisposable
 
@@ -11,7 +12,7 @@
    once connected (effects with no single color keep the brand red).
    Later :root rules win over app.css, so this overrides the defaults. *@
 <style id="theme-vars">
-    :root{ --steel:@ThemeAccent; --steel-dim:@ThemeAccentDim; --accent:@ThemeAccent; }
+    :root{ --steel:@Session.ThemeAccent; --steel-dim:@Session.ThemeAccentDim; --accent:@Session.ThemeAccent; }
 </style>
 
 <header>
@@ -71,7 +72,7 @@
             }
             else
             {
-                <KeyboardPreview Class="@($"{EffectPreviewClass} {DirectionClass}")" Style="@EffectPreviewStyle"
+                <KeyboardPreview Class="@($"{Session.EffectPreviewClass} {Session.DirectionClass}")" Style="@Session.EffectPreviewStyle"
                                  Remappable="@Session.IsConnected" IsRemapped="KeyIsRemapped"
                                  Tip="KeyTooltip" OnKeyClick="OnKeyClicked" />
             }
@@ -103,452 +104,79 @@
     </div>
 
     <aside>
-        <Section Title="Connection" Open="@Open("connection")" OnToggle='() => ToggleSection("connection")'>
-            <button class="connect-btn @(Session.IsConnected ? "connected" : "")"
-                    disabled="@_connecting"
-                    @onclick="OnConnectClick">
-                <span class="dot"></span>
-                <span>@(_connecting ? "Connecting…" : Session.IsConnected ? "Connected" : "Connect Device")</span>
-            </button>
-            @if (Session.LastError is not null)
-            {
-                <div class="hint error-hint">@Session.LastError</div>
-            }
-        </Section>
+    <div class="side-scroll">
+          <Section Title="Connection" Open="@Open("connection")" OnToggle='() => ToggleSection("connection")'>
+              <button class="connect-btn @(Session.IsConnected ? "connected" : "")"
+                      disabled="@_connecting"
+                      @onclick="OnConnectClick">
+                  <span class="dot"></span>
+                  <span>@(_connecting ? "Connecting…" : Session.IsConnected ? "Connected" : "Connect Device")</span>
+              </button>
+              @if (Session.LastError is not null)
+              {
+                  <div class="hint error-hint">@Session.LastError</div>
+              }
+          </Section>
 
-        @{ var kb = Session.Keyboard; var mouse = Session.Mouse; }
-        @if (mouse is not null)
-        {
-            <Section Title="Device" Open="@Open("device")" OnToggle='() => ToggleSection("device")'>
-                @if (Session.MouseAsleep)
-                {
-                    <div class="sleep-note">
-                        <span class="sleep-ic">◐</span>
-                        <span>The wireless mouse is asleep — the receiver answers, the mouse doesn't.
-                              Move it and hit Refresh.</span>
-                    </div>
-                    <button class="btn" style="margin-top:10px" @onclick="OnRefreshMouse">Refresh</button>
-                }
-                else if (mouse.Settings is { } dev)
-                {
-                    @if (mouse.Features.HasFlag(MouseFeatures.Battery) && Session.MouseBattery is { } batt)
-                    {
-                        <div class="field">
-                            <label>Battery <span class="val">@(batt.LevelPercent?.ToString() ?? "?")%@(batt.Charging ? " · charging" : "")</span></label>
-                            <div class="batt-track"><div class="batt-fill @(batt.LevelPercent <= 15 ? "low" : "") @(batt.Charging ? "charging" : "")"
-                                 style="width:@(Math.Clamp(batt.LevelPercent ?? 0, 0, 100))%"></div></div>
-                        </div>
-                    }
+          @{ var kb = Session.Keyboard; }
+          @if (Session.Mouse is not null)
+          {
+              <MousePanel @ref="_mousePanel" />
+          }
+          else if (kb is not null)
+          {
+              @if (kb.Features.HasFlag(KeyboardFeatures.Battery))
+              {
+                  <Section Title="Device" Open="@Open("kbdevice")" OnToggle='() => ToggleSection("kbdevice")'>
+                      @if (Session.KeyboardBattery is int pct)
+                      {
+                          <div class="field">
+                              <label>Battery <span class="val">@pct%</span></label>
+                              <div class="batt-track"><div class="batt-fill @(pct <= 15 ? "low" : "")"
+                                   style="width:@pct%"></div></div>
+                          </div>
+                          <div class="hint">Polled over the 2.4 G link every 15 s — wired, the board charges and doesn't report a level.</div>
+                      }
+                      else
+                      {
+                          <div class="hint">Waiting for the keyboard's battery report — it only answers on its 2.4 G receiver.</div>
+                      }
+                  </Section>
+                  <hr class="div" />
+              }
 
-                    <div class="info-grid">
-                        @if (mouse.Features.HasFlag(MouseFeatures.Version) && Session.MouseFirmwareVersion is string fw)
-                        {
-                            <span class="k">Firmware</span><span class="v">@fw</span>
-                        }
-                        @if (mouse.Features.HasFlag(MouseFeatures.DongleInfo) && Session.MouseDongleVersion is string dv)
-                        {
-                            <span class="k">Receiver</span><span class="v">@dv</span>
-                        }
-                        <span class="k">Connection</span><span class="v">@ConnLabel(mouse)</span>
-                        <span class="k">Variant</span><span class="v">cid @mouse.Cid · mid @mouse.Mid</span>
-                    </div>
+              @if (kb.Screen is not null)
+              {
+                  <ScreenPanel />
+                  <hr class="div" />
+              }
 
-                    <button class="btn" style="margin-top:12px" @onclick="OnRefreshMouse">Refresh</button>
-                }
-                else
-                {
-                    <div class="hint">Could not read the config image — Refresh retries.</div>
-                }
-            </Section>
-            <hr class="div" />
+              <RgbPanel OnChanged="ScheduleSave" />
 
-            @if (mouse.Settings is not null && !Session.MouseAsleep)
-            {
-                <Section Title="Performance" Open="@Open("perf")" OnToggle='() => ToggleSection("perf")'
-                         ExtraClass="@(_rateMenuOpen ? "menu-open" : "")">
-                    <div class="field">
-                        <label>Polling Rate</label>
-                        <Dropdown Items="@RateChoices(mouse)" Selected="@_mouseRate"
-                                  ToggleLabel="@($"{_mouseRate} Hz")" @bind-Open="_rateMenuOpen"
-                                  SelectedChanged="@((int hz) => OnRatePickedAsync(hz))" />
-                        <div class="hint">Higher rates drain the battery faster. The @(ConnMaxHz(mouse)) Hz ceiling comes from the current @ConnKind(mouse) link.</div>
-                    </div>
-                </Section>
-                <hr class="div" />
+              <hr class="div" />
 
-                <Section Title="DPI Stages" Open="@Open("mdpi")" OnToggle='() => ToggleSection("mdpi")'>
-                    <div class="dpi-rows">
-                        @for (int i = 0; i < mouse.Settings.DpiStages.Length; i++)
-                        {
-                            var idx = i;
-                            var st = mouse.Settings.DpiStages[idx];
-                            <div class="dpi-row @(idx == mouse.Settings.ActiveDpiStage ? "active" : "")">
-                                <button type="button" class="dpi-radio" title="Make active"
-                                        @onclick="() => OnActivateStage(idx)"></button>
-                                <RangeSlider Min="0" Max="@(DpiStepCount(mouse) - 1)" Value="@DpiSliderIndex(mouse, idx)"
-                                             OnInput="v => OnDpiDrag(idx, v)" OnCommit="v => OnDpiCommit(idx, v)" />
-                                <span class="dpi-num">@DpiLabelFor(idx, st.X)</span>
-                                <span class="dpi-dot-wrap" title="Stage colour — shown on the mouse LED">
-                                    <input type="color" value="@Format.Hex(st.Color)" aria-label="Stage @(idx + 1) colour"
-                                           @onchange="e => OnDpiColorAsync(idx, e)" />
-                                </span>
-                            </div>
-                        }
-                    </div>
-                    <div class="hint">The active stage lights the mouse LED in its colour. Sliders quantise to the values the @mouse.MaxDpi sensor can encode.</div>
-                </Section>
-                <hr class="div" />
+              <SystemPanel OnChanged="ScheduleSave" />
 
-                <Section Title="DPI Light" Open="@Open("dlight")" OnToggle='() => ToggleSection("dlight")'>
-                    <div class="field">
-                        <label>Mode</label>
-                        <Segmented Items="DpiLightModes" Selected="@(FxOn ? FxMode : 0)"
-                                   SelectedChanged="@((int mode) => OnDpiLightModeAsync(mode))" />
-                    </div>
+              @if (kb.Features.HasFlag(KeyboardFeatures.KeyRemap) && Session.KeyRemaps.Count + Session.KeyMacroBinds.Count > 0)
+              {
+                  <hr class="div" />
+                  <div class="panel-title">Remaps</div>
+                  <div class="hint">@Session.KeyRemaps.Count key(s) remapped@(Session.KeyMacroBinds.Count > 0 ? $" · {Session.KeyMacroBinds.Count} bound to macro(s)" : "").</div>
+                  <button class="btn" style="margin-top:10px" @onclick="ClearAllRemaps">Clear all remaps</button>
+              }
 
-                    <div class="field @(DpiLightDim("brightness") ? "field-disabled" : "")">
-                        <label>Brightness <span class="val">@FxLevel</span></label>
-                        <RangeSlider Min="1" Max="10" Value="@FxLevel" Disabled="@DpiLightDim("brightness")"
-                                     OnInput="OnFxLevelInput" OnCommit="OnDpiLightBrightnessAsync" />
-                    </div>
+              @if (kb.Features.HasFlag(KeyboardFeatures.Macros))
+              {
+                  <hr class="div" />
+                  <MacrosPanel OnChanged="ScheduleSave" />
+              }
+          }
+          else
+          {
+              <div class="hint">Connect a keyboard or mouse to see its controls.</div>
+          }
 
-                    <div class="field @(DpiLightDim("speed") ? "field-disabled" : "")">
-                        <label>Speed <span class="val">@FxSpeed</span></label>
-                        <RangeSlider Min="1" Max="5" Value="@FxSpeed" Disabled="@DpiLightDim("speed")"
-                                     OnInput="OnFxSpeedInput" OnCommit="OnDpiLightSpeedAsync" />
-                        <div class="hint">Always On lights the LED at a steady level; Breathing fades it in and out. Both use the active stage's colour.</div>
-                    </div>
-                </Section>
-                <hr class="div" />
-
-                <Section Title="Sensor" Open="@Open("msensor")" OnToggle='() => ToggleSection("msensor")'>
-                    <div class="field">
-                        <label>Gear Count <span class="val">@mouse.Settings.DpiStageCount</span></label>
-                        <Segmented Items="@GearChoices(mouse)" Selected="@mouse.Settings.DpiStageCount"
-                                   SelectedChanged="@((int count) => Session.ApplyMaxDpiStagesAsync(count))" />
-                        <div class="hint">How many DPI stages the DPI button cycles through. Hidden stages keep their values when you bring the count back up.</div>
-                    </div>
-
-                    <div class="field">
-                        <label>Lift-Off Distance</label>
-                        <Segmented Items="@LodChoices()" Selected="@mouse.Settings.Lod"
-                                   SelectedChanged="@((int code) => Session.ApplyLodAsync(code))" />
-                        <div class="hint">Max distance between mouse feet and pad before tracking stops.</div>
-                    </div>
-
-                    <div class="field">
-                        <label>Sensor Performance</label>
-                        <Segmented Items="SensorModes" Selected="@mouse.Settings.SensorMode"
-                                   SelectedChanged="@((int mode) => Session.ApplySensorModeAsync(mode))" />
-                        <div class="hint">LP saves battery; HP tracks at full speed. Wired operation above 1 kHz switches to its own mode automatically.</div>
-                    </div>
-
-                    <div class="field">
-                        <label>Tracking Corrections</label>
-                        <div class="mouse-toggles">
-                            <SwitchRow Label="Motion sync" Checked="@mouse.Settings.MotionSync"
-                                       OnToggle="() => Session.ApplyMotionSyncAsync(!mouse.Settings.MotionSync)" />
-                            <SwitchRow Label="Straight-line correction" Checked="@mouse.Settings.AngleSnap"
-                                       OnToggle="() => Session.ApplyAngleSnapAsync(!mouse.Settings.AngleSnap)" />
-                            <SwitchRow Label="Ripple correction" Checked="@mouse.Settings.Ripple"
-                                       OnToggle="() => Session.ApplyRippleAsync(!mouse.Settings.Ripple)" />
-                        </div>
-                        <div class="hint">Motion sync steadies the pointer in fast swipes; straight-line correction helps draw lines; ripple correction removes wavy jitter at speed.</div>
-                    </div>
-                </Section>
-                <hr class="div" />
-
-                <Section Title="Advanced" Open="@Open("madv")" OnToggle='() => ToggleSection("madv")'>
-                    <div class="field">
-                        <label>Key de-shake delay <span class="val">@mouse.Settings.DebounceMs ms</span></label>
-                        <RangeSlider Min="0" Max="15" Value="@Math.Clamp(mouse.Settings.DebounceMs, 0, 15)"
-                                     OnCommit="@(ms => Session.ApplyDebounceAsync(Math.Clamp(ms, 0, 15)))" />
-                        <div class="hint">Raising it steadies the switches; lowering it below the double-click threshold causes phantom doubles.</div>
-                    </div>
-
-                    <div class="field">
-                        <label>Mouse sleep time</label>
-                        <Segmented Items="@MouseSleepChoices(mouse.Settings.SleepTime)"
-                                   Selected="@mouse.Settings.SleepTime"
-                                   SelectedChanged="@((int code) => Session.ApplySleepTimeAsync(code))" />
-                        <div class="hint">Idle time before the mouse drops into low-power sleep.</div>
-                    </div>
-
-                    @if (mouse.Features.HasFlag(MouseFeatures.LongRange))
-                    {
-                        <div class="field">
-                            <label>Long Distance Mode</label>
-                            <Segmented Items="LongRangeModes" Selected="@(Session.MouseLongRange ?? false)"
-                                       SelectedChanged="@((bool on) => Session.ApplyLongRangeAsync(on))" />
-                            <div class="hint">Stronger radio against interference at range — costs battery.</div>
-                        </div>
-                    }
-                </Section>
-                <hr class="div" />
-
-                @if (mouse.Features.HasFlag(MouseFeatures.Remap))
-                {
-                    <Section Title="Button Remap" Open="@Open("mmap")" OnToggle='() => ToggleSection("mmap")'>
-                        <div class="map-rows">
-                            @for (int i = 0; i < MapButtonNames.Length; i++)
-                            {
-                                var btn = i;
-                                var remapped = !IsDefaultMap(btn, CurrentMap(btn));
-                                <MapRow Name="@MapButtonNames[btn]"
-                                        Target="@(remapped ? MapLabel(CurrentMap(btn)) : "default")"
-                                        Remapped="@remapped" Tip="@MouseTip(btn)"
-                                        OnClick="() => OnMouseButtonClicked(btn)" />
-                            }
-                        </div>
-                        <div class="hint">Mappings live on the mouse — they follow it between computers. Key-combination remaps are still on our roadmap; macro recordings live in the panel below.</div>
-                    </Section>
-                    <hr class="div" />
-
-                    @* One macro slot rides with each assignable button (flash
-                       768 + 384·button). The panel reads them on expand and the
-                       editor records/edits in place; saving also binds the
-                       button, so there is no separate assign step. *@
-                    <Section Title="Macros" Open="@Open("mmacro")" OnToggle="OnMacrosToggled">
-                        @if (Session.MouseMacros is null)
-                        {
-                            <button class="btn" disabled="@_macroBusy" @onclick="ScanMacrosAsync">
-                                @(_macroBusy ? "Scanning…" : "Scan macro slots on the mouse")
-                            </button>
-                            <div class="hint">Each assignable button carries its own recording — name, repeat mode and up to 70 steps — stored on the mouse itself.</div>
-                        }
-                        else
-                        {
-                            <div class="map-rows">
-                                @for (int i = 0; i < MapButtonNames.Length; i++)
-                                {
-                                    var btn = i;
-                                    var mac = btn < Session.MouseMacros.Count ? Session.MouseMacros[btn] : null;
-                                    var has = mac is { IsEmpty: false };
-                                    var bound = CurrentMap(btn).Type == MouseKeyType.Macro;
-                                    <MapRow Name="@MapButtonNames[btn]"
-                                            Target="@(has
-                                                ? $"{(string.IsNullOrEmpty(mac!.Name) ? "unnamed" : mac.Name)} · {mac.Steps.Length} steps{(bound ? "" : " · unbound")}"
-                                                : "empty")"
-                                            Remapped="@(has && bound)"
-                                            OnClick="() => OpenMacroEditorAsync(btn)" />
-                                }
-                            </div>
-                            <div class="hint">Record with your keyboard, or insert mouse clicks. Saving writes the slot and assigns the button in one step.</div>
-                        }
-                    </Section>
-                    <hr class="div" />
-                }
-
-                @if (mouse.Features.HasFlag(MouseFeatures.DongleRgb) && Session.MouseDongleRgb is { } rgb)
-                {
-                    <Section Title="Receiver LED" Open="@Open("mrx")" OnToggle='() => ToggleSection("mrx")'>
-                        <div class="field">
-                            <label>Status indication</label>
-                            <Segmented Items="ReceiverModes" Selected="@((int)rgb.Mode)"
-                                       SelectedChanged="@((int mode) => Session.ApplyDongleRgbModeAsync((byte)mode))" />
-                            <div class="hint">
-                                @(rgb.Mode switch
-                                {
-                                    1 => "Red 125 Hz, blue 250, yellow 500, orange 1 k, purple 2 k, green 4 k, cyan 8 k.",
-                                    3 => "Dark until the mouse battery runs low, then flashing red.",
-                                    _ => "Green ≥75%, orange below that, red at ≤15%.",
-                                })
-                            </div>
-                        </div>
-                    </Section>
-                    <hr class="div" />
-                }
-
-                @if (mouse.Features.HasFlag(MouseFeatures.Profiles))
-                {
-                    <Section Title="Profiles" Open="@Open("mprof")" OnToggle='() => ToggleSection("mprof")'>
-                        <div class="field">
-                            <label>Configuration</label>
-                            <Segmented Items="ProfileModes" Selected="@(Session.MouseProfile ?? 0)"
-                                       SelectedChanged="@((int prof) => Session.SwitchProfileAsync(prof))" />
-                            <div class="hint">Every configuration keeps its own DPI, rate and mappings on the mouse.</div>
-                        </div>
-
-                        <div class="field">
-                            <button class="btn btn-danger" disabled="@_factoryBusy"
-                                    @onclick="OnFactoryResetAsync">
-                                @(_factoryBusy ? "Resetting…" : _confirmFactory ? "Really reset everything?" : "Restore factory settings")
-                            </button>
-                        </div>
-                    </Section>
-                }
-            }
-        }
-        else if (kb is not null)
-        {
-            @if (kb.Features.HasFlag(KeyboardFeatures.Battery))
-            {
-                <Section Title="Device" Open="@Open("kbdevice")" OnToggle='() => ToggleSection("kbdevice")'>
-                    @if (Session.KeyboardBattery is int pct)
-                    {
-                        <div class="field">
-                            <label>Battery <span class="val">@pct%</span></label>
-                            <div class="batt-track"><div class="batt-fill @(pct <= 15 ? "low" : "")"
-                                 style="width:@pct%"></div></div>
-                        </div>
-                        <div class="hint">Polled over the 2.4 G link every 15 s — wired, the board charges and doesn't report a level.</div>
-                    }
-                    else
-                    {
-                        <div class="hint">Waiting for the keyboard's battery report — it only answers on its 2.4 G receiver.</div>
-                    }
-                </Section>
-                <hr class="div" />
-            }
-
-            @if (kb.Screen is not null)
-            {
-                <Section Title="Screen" Open="@Open("screen")" OnToggle='() => ToggleSection("screen")'>
-                    <div class="screen-actions">
-                        @* GifUpload is per-connection: the AK980 takes images
-                           on the cable, but the radio's 33-byte frames can't
-                           carry them (the vendor app hides it too). *@
-                        @if (kb.Features.HasFlag(KeyboardFeatures.GifUpload))
-                        {
-                            <button class="gif-upload-btn" @onclick="OpenGifModal">
-                                <Import /><span>Upload Image</span>
-                            </button>
-                        }
-                        @if (kb.Features.HasFlag(KeyboardFeatures.TimeSync))
-                        {
-                            <button class="btn sync-clock-btn" disabled="@_syncingClock" @onclick="OnSyncClockClick">
-                                <Clock /> @(_syncingClock ? "Syncing…" : "Sync Clock")
-                            </button>
-                        }
-                    </div>
-                    <div class="hint">@(kb.Features.HasFlag(KeyboardFeatures.GifUpload)
-                        ? $"{kb.Screen.Width}×{kb.Screen.Height}, up to {kb.Screen.MaxGifFrames} frames · "
-                        : "")Sync Clock sends your computer's time.</div>
-                </Section>
-                <hr class="div" />
-            }
-
-            <Section Title="RGB Effects" Open="@Open("rgb")" OnToggle='() => ToggleSection("rgb")'
-                     ExtraClass="@(_effectMenuOpen ? "menu-open" : "")">
-                <div class="field">
-                    <label>Effect</label>
-                    <Dropdown Items="@AvailableEffects" Selected="@_effect"
-                              ToggleLabel="@CurrentEffectLabel" @bind-Open="_effectMenuOpen"
-                              SelectedChanged="@((Effect picked) => OnEffectPicked(picked))" />
-                    <div class="hint">Lists every effect this protocol can send. If one does nothing, your keyboard's firmware doesn't have it.</div>
-                </div>
-
-                @* LED Off blanks the LEDs, so colour, speed, brightness and
-                   direction are all meaningless — the panel keeps only the picker. *@
-                @if (_effect != Effect.LedOff)
-                {
-                    @* Spectrum and Colourful paint many colours at once, so there is no
-                       colour to pick. See HasPickedColor. *@
-                    @if (HasPickedColor)
-                    {
-                        <div class="field">
-                            <label>Color</label>
-                            <div class="color-row">
-                                <input type="color" value="@_hexColor" @oninput="OnColorChanged" />
-                                <span class="hex" id="hex-label">@_hexColor.ToUpperInvariant()</span>
-                            </div>
-                        </div>
-                    }
-
-                    @* Static has no animation, so speed is meaningless there.
-                       Slider is flipped: right = faster (Speed enum counts down). *@
-                    @if (_effect != Effect.Static)
-                    {
-                        <div class="field">
-                            <label>Speed <span class="val">@(5 - (int)Session.Rgb.Speed)</span></label>
-                            <RangeSlider Min="0" Max="5" Value="@(5 - (int)Session.Rgb.Speed)" OnInput="OnSpeedChanged" />
-                        </div>
-                    }
-
-                    <div class="field">
-                        <label>Brightness <span class="val">@((int)Session.Rgb.Brightness)</span></label>
-                        <RangeSlider Min="0" Max="5" Value="@((int)Session.Rgb.Brightness)" OnInput="OnBrightnessChanged" />
-                    </div>
-
-                    <div class="field">
-                        <label>Direction</label>
-                        <Segmented Items="DirectionModes" Selected="@Session.Rgb.Direction"
-                                   SelectedChanged="@((Direction dir) => SetDirection(dir))"
-                                   Glyph="DirectionGlyph" />
-                        <div class="hint">This keyboard's protocol only supports left/right direction.</div>
-                    </div>
-                }
-            </Section>
-
-            <hr class="div" />
-
-            <Section Title="System" Open="@Open("system")" OnToggle='() => ToggleSection("system")'>
-                @if (kb.Features.HasFlag(KeyboardFeatures.ResponseLevel))
-                {
-                    <div class="field">
-                        <label>Response Level <span class="val">@((int)Session.ResponseLevel)</span></label>
-                        <RangeSlider Min="1" Max="5" Value="@((int)Session.ResponseLevel)" OnInput="OnResponseLevelChanged" />
-                        <div class="hint">@ResponseLevelHint((int)Session.ResponseLevel)</div>
-                    </div>
-
-                    <div class="field">
-                        <label>Sleep Timer <span class="val">@SleepTimeLabel(Session.SleepTime)</span></label>
-                        <RangeSlider Min="0" Max="3" Value="@SleepTimeIndex(Session.SleepTime)" OnInput="OnSleepChanged" />
-                    </div>
-                }
-            </Section>
-
-            @if (kb.Features.HasFlag(KeyboardFeatures.KeyRemap) && Session.KeyRemaps.Count + Session.KeyMacroBinds.Count > 0)
-            {
-                <hr class="div" />
-                <div class="panel-title">Remaps</div>
-                <div class="hint">@Session.KeyRemaps.Count key(s) remapped@(Session.KeyMacroBinds.Count > 0 ? $" · {Session.KeyMacroBinds.Count} bound to macro(s)" : "").</div>
-                <button class="btn" style="margin-top:10px" @onclick="ClearAllRemaps">Clear all remaps</button>
-            }
-
-            @if (kb.Features.HasFlag(KeyboardFeatures.Macros))
-            {
-                <hr class="div" />
-                <Section Title="Macros" Open="@Open("kmacro")" OnToggle='() => ToggleSection("kmacro")'>
-                    <div class="map-rows">
-                        @for (int i = 0; i < StudioSession.KeyboardMacroSlots; i++)
-                        {
-                            var slot = i;
-                            var m = Session.KeyboardMacros[slot];
-                            var bound = Session.KeyMacroBinds.Values.Count(b => b.Slot == slot) > 0;
-                            <MapRow Name="@($"M{slot + 1}")"
-                                    Target="@(m is not null
-                                        ? $"{(string.IsNullOrEmpty(m.Name) ? "unnamed" : m.Name)} · {m.Steps.Count} steps{(bound ? "" : " · unbound")}"
-                                        : "empty")"
-                                    Remapped="@(m is not null && bound)"
-                                    OnClick="() => OpenKbMacroEditor(slot)" />
-                        }
-                    </div>
-                    <div style="display:flex;gap:8px;margin-top:8px">
-                        <button class="btn" @onclick="ExportMacrosAsync"><Export /> Export all</button>
-                        <label class="btn import-btn">
-                            <Import /> Import
-                            <InputFile OnChange="OnMacrosImportSelected" accept=".json,application/json" />
-                        </label>
-                    </div>
-                    @if (_macroIoMessage is not null)
-                    {
-                        <div class="hint @(_macroIoOk ? "" : "error-hint")" style="margin-top:8px">@_macroIoMessage</div>
-                    }
-                    <div class="hint">
-                        Macros live in the keyboard's flash and follow the board between
-                        computers. To trigger one, click a key on the layout and pick
-                        <b>Run macro</b>. Export keeps the names — the keyboard itself
-                        only stores steps.
-                    </div>
-                </Section>
-            }
-        }
-        else
-        {
-            <div class="hint">Connect a keyboard or mouse to see its controls.</div>
-        }
-
+    </div>
     </aside>
 
     @* Static sidebar chrome, deliberately outside Blazor's state: the drag
@@ -559,66 +187,6 @@
         <ArrowRight />
     </button>
 </div>
-
-@* ===================== Screen image upload modal ===================== *@
-@if (_showGifModal)
-{
-    <Modal Title="Upload Image" OnClose="CloseGifModal">
-        @if (_gifFileName is null)
-        {
-            @* Formats both ImageSharp and the browser's <img> can decode, so
-               the preview always shows something. TIFF and TGA decode on our
-               side but Chrome cannot render them, so they are left out. *@
-            <label class="dropzone">
-                <InputFile OnChange="OnGifFileSelected" accept=".gif,.png,.jpg,.jpeg,.bmp,.webp" />
-                <span class="dz-icon">⇪</span>
-                <span>Drop an image here or click to browse</span>
-                <span class="dz-hint">@(Session.Keyboard?.Screen is { } s ? $"{s.Width}×{s.Height} · GIF, PNG, JPEG, BMP, WebP · up to {s.MaxGifFrames} frames" : "")</span>
-            </label>
-        }
-        else
-        {
-            <div class="gif-preview">
-                @if (_gifPreviewDataUri is not null)
-                {
-                    <img src="@_gifPreviewDataUri" alt="@_gifFileName" />
-                }
-                <div class="meta">
-                    <span class="fname">@_gifFileName</span>
-                    <span>@(_gifSizeBytes / 1024) KB</span>
-                </div>
-            </div>
-
-            @if (Session.GifUploadProgress is { } progress)
-            {
-                <div class="progress-track"><div class="progress-fill" style="width:@((int)(progress * 100))%"></div></div>
-                <div class="progress-label"><span>@(Session.GifUploadPhase ?? "Uploading…")</span><span>@((int)(progress * 100))%</span></div>
-                @if (Session.GifUploadPhase == "Converting…")
-                {
-                    <div class="hint" style="margin-top:8px">Decoding and resizing every frame — big animations can take a few seconds. Not stuck!</div>
-                }
-            }
-        }
-
-        @if (_gifReadError is not null)
-        {
-            <div class="hint error-hint" style="margin-top:12px">@_gifReadError</div>
-        }
-
-        @if (Session.LastError is not null)
-        {
-            <div class="hint error-hint" style="margin-top:12px">@Session.LastError</div>
-        }
-
-        <div class="modal-actions">
-            <button class="btn" @onclick="CloseGifModal" disabled="@(Session.GifUploadProgress is not null)">Cancel</button>
-            <button class="btn btn-primary" @onclick="ConfirmGifUpload"
-                    disabled="@(_gifData is null || Session.GifUploadProgress is not null)">
-                @(Session.GifUploadProgress is not null ? "Uploading…" : "Upload")
-            </button>
-        </div>
-    </Modal>
-}
 
 @* ===================== Key remap modal ===================== *@
 @if (_showRemapModal && _remapTarget is not null)
@@ -720,187 +288,7 @@
     </Modal>
 }
 
-@* ===================== Mouse button remap modal =====================
-   Same flow as the keyboard's: click a button on the preview (or a row in
-   the sidebar panel), pick an action, it lands in the mouse's flash.
-   Macros/combinations still come with their editors. *@
-@if (_showMouseMapModal && Session.Mouse is not null)
-{
-    <Modal Title="Remap Button" Wide OnClose="CloseMouseMapModal">
-        <div class="remap-target">
-            <div class="key remap-cap"><span class="legend">@MapButtonNames[_mouseMapBtn]</span></div>
-            <span class="remap-arrow">→</span>
-            @if (CurrentMap(_mouseMapBtn) is var cur && !IsDefaultMap(_mouseMapBtn, cur))
-            {
-                <div class="key remap-cap remap-to"><span class="legend">@MapLabel(cur)</span></div>
-                <span>currently remapped — pick an action to change it</span>
-            }
-            else
-            {
-                <div class="key remap-cap ghost"><span class="legend">default</span></div>
-                <span>choose what this button does</span>
-            }
-        </div>
 
-        @if (!_mouseMapLockSub)
-        {
-            <input class="search-input" placeholder="Search actions…" @bind="_mouseMapSearch" @bind:event="oninput" />
-
-            <div class="function-list">
-                @{ var acts = FilteredMouseActions(); }
-                @if (!acts.Any())
-                {
-                    <div class="empty">No matches.</div>
-                }
-                else
-                {
-                    @foreach (var grp in acts.GroupBy(a => a.Group))
-                    {
-                        @if (grp.Key.Length > 0)
-                        {
-                            <div class="map-group">@grp.Key</div>
-                        }
-                        @foreach (var (group, label, fn) in grp)
-                        {
-                            <ListRow Label="@label"
-                                     Code="@(fn.Type == MouseKeyType.DpiLock ? "pick dpi" : $"{fn.Type}/0x{fn.Param:x4}")"
-                                     Selected="@(SameMap(cur, fn))" OnClick="() => OnMouseActionPicked(fn)" />
-                        }
-                    }
-                }
-            </div>
-        }
-        else
-        {
-            <div class="hint" style="margin-bottom:10px">
-                DPI Lock sends this resolution while assigned, independent of the DPI stage cycling.
-            </div>
-            <div class="function-list map-values">
-                @foreach (var v in DpiLockValues)
-                {
-                    <ListRow Label="@v.ToString()" Code="dpi"
-                             Selected="@(cur.Type == MouseKeyType.DpiLock && cur.Param == v)"
-                             OnClick="() => OnMouseLockPicked(v)" />
-                }
-            </div>
-            <button class="btn" style="margin-top:12px" @onclick="() => _mouseMapLockSub = false">← Back</button>
-        }
-
-        <div class="modal-actions">
-            <button class="btn btn-danger" @onclick="ClearMouseMapAsync">
-                ✕ Clear remap — restore @MapButtonNames[_mouseMapBtn] default
-            </button>
-        </div>
-    </Modal>
-}
-
-@* ===================== Mouse macro editor modal =====================
-   Per-button recording. Steps are captured live from the keyboard (the
-   gap between events lands on the preceding step, exactly like the wire
-   format) or inserted as mouse-click pairs. Save writes the 384-byte
-   slot and binds the button (KeyFunction 6) in one operation. *@
-@if (_showMacroEditor)
-{
-    <Modal Title="@($"Macro — {MapButtonNames[_macroBtn]}")" Wide OnClose="CloseMacroEditor">
-        <div class="field">
-            <label>Name</label>
-            <input class="search-input" maxlength="30" placeholder="Macro name (≤30 characters)"
-                   @bind="_macroName" @bind:event="oninput" disabled="@_macroRecording" />
-        </div>
-
-        <div class="field">
-            <label>Repeat</label>
-            <Segmented Items="MacroLoops" @bind-Selected="_macroLoop" Disabled="@_macroRecording" />
-            @if (_macroLoop == 0)
-            {
-                <input class="search-input macro-count" type="number" min="1" max="250"
-                       @bind="_macroCount" disabled="@_macroRecording" />
-            }
-        </div>
-
-        <div class="field">
-            <label>Steps <span class="macro-steps-count">@(_macroSteps.Count)/@MouseMacroCodec.MaxSteps</span></label>
-            <MacroSteps Steps="@MouseStepRows()" Recording="@_macroRecording"
-                        OnSetDelay="@(((int Index, int DelayMs) t) => SetMacroStepDelay(t.Index, t.DelayMs))" OnRemove="RemoveMacroStep" />
-        </div>
-
-        <div class="macro-insert">
-            <span>Insert:</span>
-            @foreach (var (label, bit) in MacroMouseKeys)
-            {
-                <button class="btn" disabled="@(_macroRecording || _macroSteps.Count + 2 > MouseMacroCodec.MaxSteps)"
-                        @onclick="() => InsertMacroMouse(bit)">@label click</button>
-            }
-            <button class="btn" disabled="@(_macroRecording || _macroSteps.Count == 0)" @onclick="() => _macroSteps.Clear()">Clear steps</button>
-        </div>
-
-        <div class="modal-actions">
-            <button class="btn @(_macroRecording ? "btn-danger" : "")" @onclick="ToggleMacroRecordAsync">
-                @(_macroRecording ? "■ Stop recording" : "● Record keystrokes")
-            </button>
-            <span style="flex:1"></span>
-            <button class="btn btn-danger" disabled="@(_macroBusy || _macroRecording)" @onclick="DeleteMacroAsync">Delete macro</button>
-            <button class="btn btn-primary" disabled="@(_macroBusy || _macroRecording || _macroSteps.Count == 0)" @onclick="SaveMacroAsync">
-                @(_macroBusy ? "Saving…" : "Save & assign")
-            </button>
-        </div>
-    </Modal>
-}
-
-@* ===================== Keyboard macro editor modal =====================
-   Slot editor for the AK980's flash macro table (100-slot directory, we
-   surface M1–M10). Steps are captured live with the mouse panel's
-   recorder or inserted as click pairs; the wire clamps pauses to 10 ms.
-   Play mode is NOT here — it lives on the key binding (remap modal,
-   "Run macro"). Saving re-streams the whole table: the firmware has no
-   incremental macro write. Names are labels kept in the browser; the
-   wire carries steps alone. *@
-@if (_showKbMacroEditor)
-{
-    <Modal Title="@($"Macro M{_kbMacroSlot + 1}")" Wide OnClose="CloseKbMacroEditor">
-        <div class="field">
-            <label>Name</label>
-            <input class="search-input" maxlength="30" placeholder="Macro name (a label — not stored on the board)"
-                   @bind="_kbMacroName" @bind:event="oninput" disabled="@_kbMacroRecording" />
-        </div>
-
-        <div class="field">
-            <label>Steps <span class="macro-steps-count">@(_kbMacroSteps.Count)</span></label>
-            <MacroSteps Steps="@KbStepRows()" Recording="@_kbMacroRecording"
-                        OnSetDelay="@(((int Index, int DelayMs) t) => SetKbMacroStepDelay(t.Index, t.DelayMs))" OnRemove="RemoveKbMacroStep" />
-        </div>
-
-        <div class="macro-insert">
-            <span>Insert:</span>
-            @foreach (var (label, bit) in new (string, byte)[] { ("Left", 0x01), ("Right", 0x02), ("Middle", 0x04) })
-            {
-                <button class="btn" disabled="@_kbMacroRecording"
-                        @onclick="() => InsertKbMacroMouse(bit)">@label click</button>
-            }
-            <button class="btn" disabled="@(_kbMacroRecording || _kbMacroSteps.Count == 0)" @onclick="() => _kbMacroSteps.Clear()">Clear steps</button>
-        </div>
-
-        <div class="modal-actions">
-            <button class="btn @(_kbMacroRecording ? "btn-danger" : "")" @onclick="ToggleKbMacroRecordAsync">
-                @(_kbMacroRecording ? "■ Stop recording" : "● Record keystrokes")
-            </button>
-            <button class="btn" disabled="@(_kbMacroSteps.Count == 0)" @onclick="ExportKbMacroAsync"><Export /> Export</button>
-            <span style="flex:1"></span>
-            @if (Session.KeyboardMacros[_kbMacroSlot] is not null)
-            {
-                <button class="btn btn-danger" disabled="@(_kbMacroBusy || _kbMacroRecording)" @onclick="DeleteKbMacroAsync">Delete macro</button>
-            }
-            <button class="btn btn-primary" disabled="@(_kbMacroBusy || _kbMacroRecording || _kbMacroSteps.Count == 0)" @onclick="SaveKbMacroAsync">
-                @(_kbMacroBusy ? "Saving…" : "Save macro")
-            </button>
-        </div>
-        <div class="hint">
-            Saving is a flash write that re-streams every macro on the
-            keyboard. Bind the result to a key with the layout's remap
-            modal (<b>Run macro</b>).
-        </div>
-    </Modal>
-}
 
 @* ===================== Settings modal ===================== *@
 @if (_showSettingsModal)

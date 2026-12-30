@@ -17,5 +17,6 @@ builder.RootComponents.Add<HeadOutlet>("head::after");
 builder.Services.AddScoped<WebHidDeviceEnumerator>();
 builder.Services.AddScoped<StudioSession>();
 builder.Services.AddScoped<SettingsService>();
+builder.Services.AddScoped<SectionState>();
 
 await builder.Build().RunAsync();

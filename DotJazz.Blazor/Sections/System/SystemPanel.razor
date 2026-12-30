@@ -1,0 +1,24 @@
+@namespace DotJazz.Blazor.Sections
+@implements IDisposable
+@inject StudioSession Session
+@inject SectionState Sections
+
+@* System panel module — the first section extracted from Home. Modules own
+   their markup and handlers, talk to the session directly, re-render from
+   Session.Changed, and ask the page to persist through OnChanged. Home keeps
+   the device gating; the per-model feature check stayed with the content. *@
+<Section Title="System" Open="@Sections.IsOpen("system")" OnToggle='() => Sections.Toggle("system")'>
+    @if (Session.Keyboard?.Features.HasFlag(KeyboardFeatures.ResponseLevel) ?? false)
+    {
+        <div class="field">
+            <label>Response Level <span class="val">@((int)Session.ResponseLevel)</span></label>
+            <RangeSlider Min="1" Max="5" Value="@((int)Session.ResponseLevel)" OnInput="OnResponseLevelChanged" />
+            <div class="hint">@ResponseLevelHint((int)Session.ResponseLevel)</div>
+        </div>
+
+        <div class="field">
+            <label>Sleep Timer <span class="val">@SleepTimeLabel(Session.SleepTime)</span></label>
+            <RangeSlider Min="0" Max="3" Value="@SleepTimeIndex(Session.SleepTime)" OnInput="OnSleepChanged" />
+        </div>
+    }
+</Section>

@@ -1,0 +1,60 @@
+@namespace DotJazz.Blazor.Sections
+@implements IDisposable
+@inject StudioSession Session
+@inject SectionState Sections
+@inject IJSRuntime JS
+
+@* RGB effects panel module. The draft selection lives on the session
+   (DraftEffect/DraftHex) because the page accent and the deck preview read
+   the same values — this module owns the controls that write them. *@
+<Section Title="RGB Effects" Open="@Sections.IsOpen("rgb")" OnToggle='() => Sections.Toggle("rgb")'
+         ExtraClass="@(Session.EffectMenuOpen ? "menu-open" : "")">
+    <div class="field">
+        <label>Effect</label>
+        <Dropdown Items="@AvailableEffects" Selected="@Session.DraftEffect"
+                  ToggleLabel="@CurrentEffectLabel" @bind-Open="Session.EffectMenuOpen"
+                  SelectedChanged="@((Effect picked) => OnEffectPicked(picked))" />
+        <div class="hint">Lists every effect this protocol can send. If one does nothing, your keyboard's firmware doesn't have it.</div>
+    </div>
+
+    @* LED Off blanks the LEDs, so colour, speed, brightness and
+       direction are all meaningless — the panel keeps only the picker. *@
+    @if (Session.DraftEffect != Effect.LedOff)
+    {
+        @* Spectrum and Colourful paint many colours at once, so there is no
+           colour to pick. See Session.HasPickedColor. *@
+        @if (Session.HasPickedColor)
+        {
+            <div class="field">
+                <label>Color</label>
+                <div class="color-row">
+                    <input type="color" value="@Session.DraftHex" @oninput="OnColorChanged" />
+                    <span class="hex" id="hex-label">@Session.DraftHex.ToUpperInvariant()</span>
+                </div>
+            </div>
+        }
+
+        @* Static has no animation, so speed is meaningless there.
+           Slider is flipped: right = faster (Speed enum counts down). *@
+        @if (Session.DraftEffect != Effect.Static)
+        {
+            <div class="field">
+                <label>Speed <span class="val">@(5 - (int)Session.Rgb.Speed)</span></label>
+                <RangeSlider Min="0" Max="5" Value="@(5 - (int)Session.Rgb.Speed)" OnInput="OnSpeedChanged" />
+            </div>
+        }
+
+        <div class="field">
+            <label>Brightness <span class="val">@((int)Session.Rgb.Brightness)</span></label>
+            <RangeSlider Min="0" Max="5" Value="@((int)Session.Rgb.Brightness)" OnInput="OnBrightnessChanged" />
+        </div>
+
+        <div class="field">
+            <label>Direction</label>
+            <Segmented Items="DirectionModes" Selected="@Session.Rgb.Direction"
+                       SelectedChanged="@((Direction dir) => SetDirection(dir))"
+                       Glyph="DirectionGlyph" />
+            <div class="hint">This keyboard's protocol only supports left/right direction.</div>
+        </div>
+    }
+</Section>
