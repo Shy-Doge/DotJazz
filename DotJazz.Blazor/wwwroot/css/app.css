@@ -1237,6 +1237,12 @@ hr.div{
 }
 .stamp-dot.fresh{ background:var(--steel); box-shadow:0 0 10px var(--steel-dim); }
 .import-btn{ position:relative; overflow:hidden; text-align:center; }
+/* Icon buttons (import/export arrows…) and the direction chevrons: keep the
+   svg riding the text baseline instead of breaking the line box. */
+.btn{ display:inline-flex; align-items:center; justify-content:center; gap:7px; }
+.dir-glyph{ display:inline-flex; align-items:center; }
+.dir-glyph svg{ transform:rotate(-90deg); }
+.dir-glyph.flip svg{ transform:rotate(90deg); }
 .import-btn input[type="file"]{
   position:absolute; inset:0; opacity:0; cursor:pointer;
 }

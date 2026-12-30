@@ -13,5 +13,8 @@ public partial class Segmented<TValue>
     [Parameter] public TValue Selected { get; set; } = default!;
     [Parameter] public EventCallback<TValue> SelectedChanged { get; set; }
     [Parameter] public bool Disabled { get; set; }
+    /// <summary>Optional per-value icon (direction chevrons…). The label
+    /// then only serves as the button's tooltip and accessible name.</summary>
+    [Parameter] public Func<TValue, RenderFragment>? Glyph { get; set; }
     [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object>? Attributes { get; set; }
 }

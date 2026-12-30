@@ -558,8 +558,21 @@ public partial class Home
     }
 
     // Direction picker — this protocol only knows left/right (see field hint).
+    // The labels are the buttons' tooltip/accessible name; what shows is the
+    // glyph below.
     private static readonly (string Label, Direction Dir)[] DirectionModes =
-        [("→", Direction.LeftToRight), ("←", Direction.RightToLeft)];
+        [("Left to right", Direction.LeftToRight), ("Right to left", Direction.RightToLeft)];
+
+    // Segmented.Glyph for the direction picker: the shared chevron, turned to
+    // point the way (-90° reads "›", flipped +90° reads "‹"; see .dir-glyph).
+    private static RenderFragment DirectionGlyph(Direction dir) => builder =>
+    {
+        builder.OpenElement(0, "span");
+        builder.AddAttribute(1, "class", dir == Direction.RightToLeft ? "dir-glyph flip" : "dir-glyph");
+        builder.OpenComponent<Chevron>(2);
+        builder.CloseComponent();
+        builder.CloseElement();
+    };
 
     private void SetDirection(Direction dir)
     {

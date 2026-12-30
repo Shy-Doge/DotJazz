@@ -10,7 +10,17 @@
         var v = value;
         <button class="@(EqualityComparer<TValue>.Default.Equals(value, Selected) ? "active" : "")"
                 disabled="@Disabled"
-                @onclick="() => SelectedChanged.InvokeAsync(v)">@label</button>
+                title="@(Glyph is null ? null : label)" aria-label="@(Glyph is null ? null : label)"
+                @onclick="() => SelectedChanged.InvokeAsync(v)">
+            @if (Glyph is { } glyph)
+            {
+                @glyph(value)
+            }
+            else
+            {
+                @label
+            }
+        </button>
     }
 </div>
 

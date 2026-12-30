@@ -84,6 +84,9 @@
            wires the buttons. The label starts empty so Blazor never owns text the
            view script rewrites. *@
         <div class="view-ctrl" role="group" aria-label="Keyboard view">
+            <button type="button" data-view="center" title="Recenter" aria-label="Recenter">
+                <Center />
+            </button>
             <button type="button" data-view="out" title="Zoom out" aria-label="Zoom out">−</button>
             <span class="view-zoom" id="view-zoom" title="Double-click to type a value"></span>
             <button type="button" data-view="in" title="Zoom in" aria-label="Zoom in">+</button>
@@ -408,13 +411,13 @@
                         @if (kb.Features.HasFlag(KeyboardFeatures.GifUpload))
                         {
                             <button class="gif-upload-btn" @onclick="OpenGifModal">
-                                <span>🖼</span><span>Upload Image</span>
+                                <Import /><span>Upload Image</span>
                             </button>
                         }
                         @if (kb.Features.HasFlag(KeyboardFeatures.TimeSync))
                         {
                             <button class="btn sync-clock-btn" disabled="@_syncingClock" @onclick="OnSyncClockClick">
-                                🕐 @(_syncingClock ? "Syncing…" : "Sync Clock")
+                                <Clock /> @(_syncingClock ? "Syncing…" : "Sync Clock")
                             </button>
                         }
                     </div>
@@ -470,7 +473,8 @@
                     <div class="field">
                         <label>Direction</label>
                         <Segmented Items="DirectionModes" Selected="@Session.Rgb.Direction"
-                                   SelectedChanged="@((Direction dir) => SetDirection(dir))" />
+                                   SelectedChanged="@((Direction dir) => SetDirection(dir))"
+                                   Glyph="DirectionGlyph" />
                         <div class="hint">This keyboard's protocol only supports left/right direction.</div>
                     </div>
                 }
@@ -521,9 +525,9 @@
                         }
                     </div>
                     <div style="display:flex;gap:8px;margin-top:8px">
-                        <button class="btn" @onclick="ExportMacrosAsync">⇓ Export all</button>
+                        <button class="btn" @onclick="ExportMacrosAsync"><Export /> Export all</button>
                         <label class="btn import-btn">
-                            ⇑ Import
+                            <Import /> Import
                             <InputFile OnChange="OnMacrosImportSelected" accept=".json,application/json" />
                         </label>
                     </div>
@@ -916,10 +920,26 @@
             }
         </div>
 
+        @* Phone-only row: at phone width the header hides its theme and repo
+           buttons (.theme-btn/.repo-btn) and they live here instead. *@
+        <div class="modal-actions only-phone">
+            <button class="btn" @onclick="ToggleTheme">
+                @if (_light)
+                {
+                    <Moon /><span>Dark mode</span>
+                }
+                else
+                {
+                    <Sun /><span>Light mode</span>
+                }
+            </button>
+            <a class="btn" href="@RepoUrl" target="_blank" rel="noopener"><GitHub /> GitHub</a>
+        </div>
+
         <div class="modal-actions">
-            <button class="btn" @onclick="ExportSettings">⇓ Export JSON</button>
+            <button class="btn" @onclick="ExportSettings"><Export /> Export JSON</button>
             <label class="btn import-btn">
-                ⇑ Import JSON
+                <Import /> Import JSON
                 <InputFile OnChange="OnImportFileSelected" accept=".json,application/json" />
             </label>
         </div>
