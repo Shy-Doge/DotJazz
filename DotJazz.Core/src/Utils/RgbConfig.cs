@@ -49,6 +49,15 @@ public enum Effect
     // Direct (AK820) skips code 6. No vendor list for that family, so it stays a
     // probe; the number in the name is the wire code.
     Test6,
+
+    // SinoWealth "010C" family (AULA F99 etc.) — names from the vendor's own
+    // effect table (KB.ini LedOpt → text.xml). Codes in GetEffectCode.
+    FlashAway,     // vendor "Flash_away": press-flash spreading along a row
+    RetroSnake,    // vendor "Retro_snake"
+    NeonStream,    // vendor "Neon_stream"
+    Windmill,      // vendor "Rotating windmill"
+    Waterfall,     // vendor "Colorful waterfall"
+    Blossoming,    // vendor "Blossoming"
 }
 
 /// <summary>Parsed color: either an RGB triplet or "rainbow".</summary>
@@ -170,6 +179,33 @@ public sealed class RgbConfig : IEquatable<RgbConfig>
                 Effect.Wave => 13, Effect.Cartoon => 14, Effect.Rain => 15,
                 Effect.Scan => 16, Effect.Surmount => 17, Effect.Speed => 18,
                 Effect.Test6 => 6,
+                _ => null,
+            };
+
+        // SinoWealth "010C" family — hardware effect ids from the vendor
+        // config (KB.ini LedOpt + text.xml names). The F99's firmware lacks
+        // ids 6/9/14/18 (KB.ini LedMask 0x22120), so they stay unlisted here.
+        // "Wave" reappears as the family's Sine wave, "Spectrum" as its
+        // hardware Rainbow; Static/Breath/Ripples/Stars/Reaction/Rain keep
+        // their meaning. Code 0 is the real LED-off mode.
+        if (format == Keyboards.CommunicationFormat.SinoWealth)
+            return effect switch
+            {
+                Effect.LedOff      => 0,
+                Effect.Static      => 1,   // Fixed_on
+                Effect.Breath      => 2,   // Respire
+                Effect.Spectrum    => 3,   // Rainbow
+                Effect.FlashAway   => 4,   // Flash_away
+                Effect.Rain        => 5,   // Raindrops
+                Effect.Ripples     => 7,   // Ripples_shining
+                Effect.Stars       => 8,   // Stars_twinkle
+                Effect.RetroSnake  => 10,  // Retro_snake
+                Effect.NeonStream  => 11,  // Neon_stream
+                Effect.Reaction    => 12,  // Reaction
+                Effect.Wave        => 13,  // Sine_wave
+                Effect.Windmill    => 15,  // Rotating windmill
+                Effect.Waterfall   => 16,  // Colorful waterfall
+                Effect.Blossoming  => 17,  // Blossoming
                 _ => null,
             };
 

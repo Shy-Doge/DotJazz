@@ -684,7 +684,9 @@ public sealed class StudioSession : IAsyncDisposable
         Rgb.Effect = DraftEffect;
         Rgb.Color = DraftEffect switch
         {
-            Effect.Spectrum when Keyboard?.CommunicationFormat == CommunicationFormat.Direct
+            // Direct encodes rainbow as a colour bit, SinoWealth as palette slot 7.
+            Effect.Spectrum when Keyboard?.CommunicationFormat
+                is CommunicationFormat.Direct or CommunicationFormat.SinoWealth
                 => Color.Rainbow,
             Effect.Spectrum or Effect.Colourful => Color.White,
             _ => Color.Parse(DraftHex),

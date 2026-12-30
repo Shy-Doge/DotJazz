@@ -77,6 +77,17 @@ public partial class RgbPanel : IDisposable
         ("Surmount", Effect.Surmount),
         ("Speed", Effect.Speed),
         ("TEST6", Effect.Test6),
+
+        // SinoWealth "010C" family: AULA F99 (wired + 2.4 G dongle). The
+        // shared names above re-appear on its codes (Static 1, Breath 2,
+        // Spectrum 3, Ripples 7, Stars 8, Reaction 12, Wave 13, Rain 5);
+        // these are the ones only this family has (codes 4, 10, 11, 15-17).
+        ("Flash away", Effect.FlashAway),
+        ("Retro snake", Effect.RetroSnake),
+        ("Neon stream", Effect.NeonStream),
+        ("Rotating windmill", Effect.Windmill),
+        ("Colorful waterfall", Effect.Waterfall),
+        ("Blossoming", Effect.Blossoming),
     ];
 
     // Filtered by protocol, then ordered by the wire code so the dropdown walks

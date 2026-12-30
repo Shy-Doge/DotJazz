@@ -19,7 +19,7 @@ public readonly struct KeyboardKind : IEquatable<KeyboardKind>
     public static bool operator !=(KeyboardKind a, KeyboardKind b) => !a.Equals(b);
 }
 
-public enum CommunicationFormat { Direct, Standard }
+public enum CommunicationFormat { Direct, Standard, SinoWealth }
 
 /// <summary>
 /// Base class for all supported keyboards.
@@ -129,6 +129,21 @@ public abstract class AjazzKeyboard : IAjazzKeyboard
     /// studio currently does not use this.</summary>
     public virtual Task SendCategoryCommitAsync(CancellationToken ct = default)
         => SendCategoryAsync(Reports.CategoryCommand.BuildCommit(), ct);
+
+    // ── SinoWealth ("010C" family) block commands ─────────────────────────
+    // These bypass the 04-session entirely (there is no session in that
+    // family): the implementations in SinoWealthKeyboard read-modify-write
+    // whole blocks (config + palette, matrix, macro image) — see there.
+
+    public virtual Task SendSinoRgbAsync(RgbConfig rgb, CancellationToken ct = default)
+        => throw new NotSupportedException($"No SinoWealth RGB implementation for {Kind.Type.Name}");
+
+    public virtual Task SendSinoKeyRemapAsync(KeyRemapTable table,
+        IReadOnlyCollection<(int KeyIndex, byte OwnCode)>? cleared, CancellationToken ct = default)
+        => throw new NotSupportedException($"No SinoWealth KeyRemap implementation for {Kind.Type.Name}");
+
+    public virtual Task SendSinoMacrosAsync(IReadOnlyList<KeyboardMacro?> macros, CancellationToken ct = default)
+        => throw new NotSupportedException($"No SinoWealth macro implementation for {Kind.Type.Name}");
 
     protected AjazzKeyboard(IHidStream stream)
     {

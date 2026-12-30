@@ -21,6 +21,11 @@ public static class KeyboardRegistry
 
     public static void Register(KeyboardDescriptor descriptor) => _descriptors.Add(descriptor);
 
+    /// <summary>Vendor ids of everything registered (deduplicated, sorted) —
+    /// the udev permission rule is generated from this, not a hand-kept list.</summary>
+    public static IEnumerable<ushort> VendorIds() =>
+        _descriptors.Select(d => d.VendorId).Distinct().Order();
+
     public static void AutoRegister()
     {
         var keyboardTypes = Assembly.GetExecutingAssembly()

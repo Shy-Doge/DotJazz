@@ -20,7 +20,10 @@ color = "#7f44ff"
 # Default: "static". Supported values: static, corrugated, cloud, serpentine,
 # spectrum, breath, reaction, ripples, traverse, stars, flowers, roll, wave,
 # cartoon, rain, scan, surmount, speed, glittering, falling, colourful, outward,
-# scrolling, rolling, rotating, explode, launch, flowing, pulsating, tilt, shuttle
+# scrolling, rolling, rotating, explode, launch, flowing, pulsating, tilt,
+# shuttle, led_off, flash_away, retro_snake, neon_stream, windmill, waterfall,
+# blossoming (availability depends on the keyboard's family — unknown
+# combinations are rejected when sent)
 effect = "static"
 
 # One of: "fastest", "fast", "medium", "slow", "slower", "slowest" (default: "medium")

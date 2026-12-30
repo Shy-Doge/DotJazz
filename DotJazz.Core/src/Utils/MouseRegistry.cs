@@ -22,6 +22,10 @@ public static class MouseRegistry
 
     public static void Register(MouseDescriptor descriptor) => _descriptors.Add(descriptor);
 
+    /// <summary>Vendor ids of everything registered (see KeyboardRegistry.VendorIds).</summary>
+    public static IEnumerable<ushort> VendorIds() =>
+        _descriptors.Select(d => d.VendorId).Distinct().Order();
+
     public static void AutoRegister()
     {
         var mouseTypes = Assembly.GetExecutingAssembly()

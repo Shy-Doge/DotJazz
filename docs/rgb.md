@@ -72,6 +72,32 @@ speed is **not** inverted. Rainbow **is** supported (`buf[13] = 0x01`).
 (Static and Breath both map to 5 on Direct — a quirk of the vendor mapping.
 Code 6 is unused/unconfirmed: no vendor effect list has been found for this family.)
 
+## SinoWealth family (AULA F99)
+
+Different in kind — there is no RGB *command* at all: the setting lives in
+the 128-byte config block and the 512-byte palette block, which are read,
+patched and written back whole ([sino-protocol.md](sino-protocol.md)).
+Per-effect brightness/speed live in their own two bytes (`0x3A/0x3B + 2·(id−1)`)
+and the color is a palette entry, not a payload byte.
+
+### SinoWealth effect codes (F99 set)
+
+| Effect | Code | Effect | Code |
+|---|---|---|---|
+| LED Off | 0 | Retro snake | 10 |
+| Static | 1 | Neon stream | 11 |
+| Breath | 2 | Reaction | 12 |
+| Spectrum | 3 | Wave | 13 |
+| Flash away | 4 | Windmill | 15 |
+| Rain | 5 | Waterfall | 16 |
+| Ripples | 7 | Blossoming | 17 |
+| Stars | 8 | | |
+
+(Brightness on this family is **0…4**, the repo's `Full` collapses onto 4;
+speed is 0…4 with **4 = fastest**, i.e. inverted like Standard but on five
+steps. `Spectrum` doesn't write a colour — it selects the palette's
+"colourful" slot 7; any other colour goes into the effect's palette slot 0.)
+
 ## Speed inversion (the classic trap)
 
 `Speed` is defined fastest→slowest as `0…5`. On the **Standard** wire the byte

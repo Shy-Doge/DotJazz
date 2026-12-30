@@ -2,8 +2,10 @@
 
 Everything in these docs was reverse-engineered from USB HID captures of real
 Ajazz keyboards (and cross-checked against the vendor's own layout file,
-[`rgb-keyboard-ak980.xml`](rgb-keyboard-ak980.xml)). Nothing here is official
-vendor documentation.
+[`rgb-keyboard-ak980.xml`](rgb-keyboard-ak980.xml)) — except
+[sino-protocol.md](sino-protocol.md), reversed from the SinoWealth vendor
+binary (`OemDrv.exe`) that AULA ships with the F65–F108 line. Nothing here
+is official vendor documentation.
 
 > ⚠️ All commands have been **confirmed on real hardware only for the AK980
 > Pro — wired (USB cable) and over its 2.4 GHz dongle**. Other models are
@@ -18,6 +20,7 @@ flowchart TD
     A -- "USB cable" --> B{"keyboard's CommunicationFormat?"}
     B -- "Standard<br/>(AK980, AK35I, F75 Max)" --> C["standard-protocol.md<br/>framed session: START → CMD → DATA → SAVE"]
     B -- "Direct<br/>(AK820)" --> D["direct-protocol.md<br/>one self-contained write"]
+    B -- "SinoWealth<br/>(AULA F99 …)" --> G["sino-protocol.md<br/>block protocol, no session"]
     C --> F["per-command payloads:<br/>rgb.md · key-remap.md · macros.md · system-commands.md · gif-upload.md"]
     D --> F
 ```
@@ -26,6 +29,7 @@ flowchart TD
 |---|---|
 | [standard-protocol.md](standard-protocol.md) | The framed session protocol (START → CMD → DATA → SAVE → FINISH) used by most models |
 | [direct-protocol.md](direct-protocol.md) | The unframed single-write protocol (AK820) |
+| [sino-protocol.md](sino-protocol.md) | The SinoWealth "010C" block protocol (AULA F99 family): wired 520-byte feature packets, radio `0x13` frames, config/palette/matrix/macro block layouts |
 | [rgb.md](rgb.md) | RGB effect command: payload layout + effect code tables |
 | [key-remap.md](key-remap.md) | Key remap table upload (cmd `0x11`) and slot math |
 | [macros.md](macros.md) | On-board macro table: image layout, wired `04 19`/`04 15`, radio `09 1C` chunks, `[06 slot mode count]` triggers |
@@ -47,6 +51,11 @@ bytes 1-64 payload (64 bytes)
 Byte tables below use **buffer offsets**, i.e. `buf[1]` is the first payload
 byte. Some captures/tools index the 64-byte payload instead — watch the
 off-by-one when comparing.
+
+These conventions describe the **Ajazz** families. The SinoWealth family
+(AULA F99) shares none of them — different report sizes, no session, its own
+command numbering — and is documented standalone in
+[sino-protocol.md](sino-protocol.md).
 
 ### The `0x04` marker
 
