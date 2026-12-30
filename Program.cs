@@ -15,6 +15,13 @@ KeyboardRegistry.AutoRegister();
 // Register all supported mice
 MouseRegistry.AutoRegister();
 
+// The udev rule shown by the studio is generated from these registries; the
+// pre-paint Linux hint in the Blazor app's static index.html carries its own
+// copy (it renders before WASM). Cheap drift guard — silent when the sources
+// aren't around (installed app) and non-fatal either way.
+if (UdevRules.CheckStaticBanner() is { } drift)
+    Console.Error.WriteLine($"[DotJazz] WARNING: {drift}");
+
 var enumerator = new HidDeviceEnumerator();
 
 // Quick GIF test: ./DotJazz gif <path-to-gif>

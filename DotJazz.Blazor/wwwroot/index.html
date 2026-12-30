@@ -77,8 +77,12 @@
             Save the rule below as <code>/etc/udev/rules.d/99-ajazz.rules</code>, then run
             <code>sudo udevadm control --reload-rules &amp;&amp; sudo udevadm trigger</code> — or just replug the keyboard:
             <div class="compat-code">
+                <!-- Hand-synced copy of the registry-generated rule (UdevRules.Text);
+                     this banner renders before WASM exists. Running the console app
+                     from the repo sources warns if the two drift apart. -->
                 <pre>SUBSYSTEM=="hidraw", ATTRS{idVendor}=="320f", MODE="0666"
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", MODE="0666"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="258a", MODE="0666"
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3554", MODE="0666"</pre>
                 <button type="button" class="compat-copy" id="compat-copy">Copy</button>
             </div>

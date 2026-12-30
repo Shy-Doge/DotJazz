@@ -18,6 +18,14 @@ public sealed class KeyboardCommands
         if (!_keyboard.Features.HasFlag(KeyboardFeatures.Rgb))
             throw new NotSupportedException($"No RGB implementation for {_keyboard.Kind.Type.Name}");
 
+        // The SinoWealth family has no session at all — read-modify-write
+        // whole config/palette blocks, each block committed on arrival.
+        if (_keyboard.CommunicationFormat == CommunicationFormat.SinoWealth)
+        {
+            await _keyboard.SendSinoRgbAsync(rgb, ct);
+            return;
+        }
+
         // On the 2.4 G dongle every setting rides the vendor category
         // protocol instead — one echo-synchronized frame, exactly what the
         // driver's per-page pushers send. (The driver's bare 0F "save"
@@ -83,13 +91,23 @@ public sealed class KeyboardCommands
 
     /// <param name="cleared">Keys restored to default since the last push,
     /// with each key's OWN hid code (the radio restores by re-assigning the
-    /// key to itself). Ignored on the wired full-table dump, where the
+    /// key to itself, and so does the SinoWealth matrix — all-zero there
+    /// DISABLES a key). Ignored on the wired full-table dump, where the
     /// table says everything.</param>
     public async Task SendKeyRemapAsync(KeyRemapTable table,
         IReadOnlyCollection<(int KeyIndex, byte OwnCode)>? cleared, CancellationToken ct = default)
     {
         if (!_keyboard.Features.HasFlag(KeyboardFeatures.KeyRemap))
             throw new NotSupportedException($"No KeyRemap implementation for {_keyboard.Kind.Type.Name}");
+
+        if (_keyboard.CommunicationFormat == CommunicationFormat.SinoWealth)
+        {
+            // Read-modify-write of the layer-0 matrix: the table's records
+            // are re-encoded into the family's 4-byte records, cleared keys
+            // get their identity record back (zeros would DISABLE a key here).
+            await _keyboard.SendSinoKeyRemapAsync(table, cleared, ct);
+            return;
+        }
 
         if (_keyboard.UseCategoryProtocol)
         {
@@ -129,6 +147,14 @@ public sealed class KeyboardCommands
     {
         if (!_keyboard.Features.HasFlag(KeyboardFeatures.Macros))
             throw new NotSupportedException($"No macro implementation for {_keyboard.Kind.Type.Name}");
+
+        // SinoWealth: its own image format (names included), whole block —
+        // the concrete transport chunks it (radio) or not (wired).
+        if (_keyboard.CommunicationFormat == CommunicationFormat.SinoWealth)
+        {
+            await _keyboard.SendSinoMacrosAsync(macros, ct);
+            return;
+        }
 
         if (_keyboard.UseCategoryProtocol)
         {

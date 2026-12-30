@@ -174,14 +174,11 @@ public partial class Home
     private bool ShowCompatBrowser => _compat is { } c && !c.Webhid && c.DismissedBrowser;
     private bool ShowCompatLinux => _compat is { } c && c.Linux && c.DismissedLinux;
 
-    // One line per vendor the registries can bind: 0c45 (AK980/Wireless,
-    // F75 Max, AK35i), 320f (AK820), 3554 (AttackShark R11 Ultra) — keep
-    // this in step when a device is added.
-    private const string UdevRule = """
-        SUBSYSTEM=="hidraw", ATTRS{idVendor}=="320f", MODE="0666"
-        SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", MODE="0666"
-        SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3554", MODE="0666"
-        """;
+    // Generated from the registries (KeyboardRegistry/MouseRegistry vendor
+    // ids via UdevRules) — new models need no edit here. The static
+    // pre-paint banner in index.html keeps its own copy; the console host
+    // warns when the two drift apart (UdevRules.CheckStaticBanner).
+    private static string UdevRule => UdevRules.Text();
 
     private bool _udevCopied;
     private async Task CopyUdevRule()

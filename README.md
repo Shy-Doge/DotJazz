@@ -52,6 +52,15 @@ else works, including battery.
 | AK820 | USB | `320F:505B` | `FF1C` | Direct | ✅ | — | — | — | 320×240 | — | ❌ |
 | AK35I | USB | `0C45:8009` | `FF13` | Standard | ✅ | — | — | — | — | — | ❌ |
 | F75 Max | USB | `0C45:800A` | `FF13` | Standard | ✅ | — | — | — | — | — | ❌ |
+| AULA F99 | USB cable | `258A:010C` | `FF00` | SinoWealth | ✅ | ✅ | ✅ | — | — | — | ❌ |
+| AULA F99 | 2.4 GHz dongle | `3554:FA09` | `FF02` | SinoWealth | ✅ | ✅ | ✅ | — | — | ✅ | ❌ |
+
+The AULA F99 is **not** an Ajazz board — it's the SinoWealth "010C" family
+(the vendor ships `OemDrv.exe` for it), a completely different block
+protocol: no session, whole config/palette/matrix/macro blocks over 520-byte
+wired feature reports or checksummed 20-byte radio frames
+([docs/sino-protocol.md](docs/sino-protocol.md)). Several AULA models share
+its USB ids, so it verifies its model over the wire before writing.
 
 Adding a model = one small class declaring VID/PID, usage page and a feature
 bitmask — see [docs/keyboards.md](docs/keyboards.md).
@@ -125,6 +134,8 @@ The reverse-engineered wire format lives in [`docs/`](docs/README.md):
 - [Conventions & overview](docs/README.md)
 - [Standard protocol (framing)](docs/standard-protocol.md) — BEGIN/CMD/DATA/SAVE/FINISH + ACK
 - [Direct protocol](docs/direct-protocol.md) — unframed writes (AK820)
+- [SinoWealth protocol](docs/sino-protocol.md) — the AULA F99 family: 520-byte
+  wired feature blocks, 20-byte radio frames, config/palette/matrix/macros
 - [RGB](docs/rgb.md) — effect code tables, payload layout, speed inversion
 - [Key remap](docs/key-remap.md) — the 0x11 table upload and slot math
 - [Macros](docs/macros.md) — the on-board macro table: image layout, wired
