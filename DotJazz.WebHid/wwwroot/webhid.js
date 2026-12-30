@@ -61,6 +61,10 @@ function wrapDevice(device, ordinal = 0) {
                 usagePage: device.collections?.find(c => c.usagePage >= 0xFF00)?.usagePage
                     ?? device.collections?.[0]?.usagePage
                     ?? 0,
+                // Every collection page: the AULA 2.4G dongle declares FF04
+                // AND FF02 and the protocol one (FF02) need not be first —
+                // registry matching must see them all, not just "a" page.
+                usagePages: (device.collections ?? []).map(c => c.usagePage),
                 productName: device.productName,
                 // WebHID has no device paths — synthesize one. The ordinal is
                 // the device's index in the enumeration that produced it: a

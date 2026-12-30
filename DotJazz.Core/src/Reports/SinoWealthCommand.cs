@@ -166,6 +166,9 @@ internal static class SinoWealthCommand
             layer[o + 3] = ownCode;  // identity = factory behaviour
         }
 
+        // The board may never have sent these bytes: a hardware-verified
+        // matrix read declares 36 of 37 packets and omits the unused end
+        // WITH its trailer — we write the full 512 back, so seal it.
         layer[MatrixTrailer] = TrailerLo;
         layer[MatrixTrailer + 1] = TrailerHi;
     }

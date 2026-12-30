@@ -38,6 +38,8 @@ public sealed class AulaF99Wireless : SinoWealthKeyboard
         KeyboardFeatures.Rgb | KeyboardFeatures.KeyRemap |
         KeyboardFeatures.Macros | KeyboardFeatures.Battery;
 
+    // ── Model identity (KB.ini Psd, wireless answer; cable variant is 00 9A
+    // — see AulaF99) ────────────────────────────────────────────────────────
     protected override byte[] ExpectedPsd => [0x03, 0x00, 0x00, 0x00, 0x00, 0xA4];
 
     public AulaF99Wireless(IHidStream stream) : base(stream) => _proto = new SinoRadioProtocol(stream);
@@ -57,7 +59,7 @@ public sealed class AulaF99Wireless : SinoWealthKeyboard
         => _proto.WriteBlockAsync(writeCmd, arg, data, ct);
 
     protected override Task<byte[]> ReadModelAsync(CancellationToken ct)
-        => _proto.ReadBlockAsync(0x05, 0, 14, ct);   // 6-byte Psd (+ 4 more bytes boards append)
+        => _proto.ReadBlockAsync(0x05, 0, 14, ct: ct);   // 6-byte Psd (+ 4 more bytes boards append)
 
     /// <summary>Macros stream in 512-byte blocks, block number as argument.</summary>
     protected override async Task WriteMacrosAsync(byte[] image, CancellationToken ct)

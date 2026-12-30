@@ -80,6 +80,12 @@ public partial class Home
         if (s is not null)
         {
             ApplySnapshot(s);
+            // The pushed-key map describes the HARDWARE, not preferences:
+            // only the locally stored settings may seed it. An import keeps
+            // whatever this browser already knows about the connected board
+            // (imported files routinely lack the map, and their entries
+            // would speak for a keyboard on somebody else's desk).
+            Session.RestoreDeviceRemapKeys(s.DeviceRemapKeys);
             if (DateTime.TryParse(s.SavedAt, null, System.Globalization.DateTimeStyles.RoundtripKind, out var t))
                 _savedAt = t;
         }
@@ -114,7 +120,6 @@ public partial class Home
                 Session.KeyMacroBinds[idx] = (b.Slot, (MacroPlay)b.Play, Math.Clamp(b.Count, 1, 255));
         Sections.Replace(s.Collapsed);
         _light = s.Theme == "light";
-        Session.RestoreDeviceRemapKeys(s.DeviceRemapKeys);
     }
 
     private void ScheduleSave()

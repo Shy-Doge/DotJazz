@@ -20,13 +20,19 @@ namespace DotJazz.Core.Keyboards;
 /// Unlike the Ajazz models, several keyboards share one VID:PID — the
 /// family tells models apart by the 6-byte answer to the model command
 /// (KB.ini's "Psd"). We mirror that: the first write of a session reads
-/// the model and loudly warns when the device answers something else.
+/// the model and refuses when the device answers something else, and the
+/// registry probes the same command to pick the right class among same-id
+/// siblings (see KeyboardRegistry.TryOpenAsync).
 /// </summary>
 public abstract class SinoWealthKeyboard : AjazzKeyboard
 {
     public override CommunicationFormat CommunicationFormat => CommunicationFormat.SinoWealth;
 
-    /// <summary>The 6 bytes the model command must answer (KB.ini "Psd").</summary>
+    /// <summary>The 6 bytes the model command must answer (KB.ini "Psd").
+    /// Known values (KB.ini via marcoslor/aula-keyboard-software, last two
+    /// bytes discriminate the model; wireless unless noted): F87 Pro 01 0B
+    /// (cable 00 A9), F87 00 8F, F75 00 CD (cable 00 E1), F99 00 A4 (cable
+    /// 00 9A), F99 Pro 01 58, F108 01 BA, F65 01 AA, F65 Pro 03 15.</summary>
     protected abstract byte[] ExpectedPsd { get; }
 
     protected SinoWealthKeyboard(IHidStream stream) : base(stream) { }
@@ -47,9 +53,13 @@ public abstract class SinoWealthKeyboard : AjazzKeyboard
     /// its own Psd could corrupt settings the block layouts disagree on.
     /// Only success is cached — a failed or inconclusive check runs again
     /// before the next write attempt. A check that merely could not talk to
-    /// the board (timeout) still proceeds: the board answered nothing that
-    /// contradicts us, and the per-write replies catch a deaf device.</summary>
-    protected async Task CheckModelAsync(CancellationToken ct)
+    /// the board (timeout) still proceeds — the board answered nothing that
+    /// contradicts us — unless <paramref name="requireVerified"/> is set for
+    /// the destructive matrix rewrite, which refuses to remap keys on a
+    /// board whose model nobody confirmed.</summary>
+    protected Task CheckModelAsync(CancellationToken ct) => CheckModelAsync(false, ct);
+
+    protected async Task CheckModelAsync(bool requireVerified, CancellationToken ct)
     {
         if (_modelChecked) return;
         try
@@ -66,23 +76,58 @@ public abstract class SinoWealthKeyboard : AjazzKeyboard
         catch (InvalidOperationException) { throw; }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            if (requireVerified)
+                throw new IOException(
+                    $"{Name} did not answer the model command, so its identity is unconfirmed — " +
+                    "refusing to rewrite its key matrix (RGB and macros still go through).", ex);
             Console.WriteLine($"[{GetType().Name}] Model check failed ({ex.Message}) — proceeding anyway.");
         }
     }
 
     protected abstract Task<byte[]> ReadModelAsync(CancellationToken ct);
 
+    /// <summary>Ask the model command so the registry can tell same-id
+    /// siblings apart. A match marks the identity as verified, so the first
+    /// write does not read it again; anything else leaves the check pending
+    /// for CheckModelAsync's refusal logic at write time.</summary>
+    public override async Task<ModelProbeResult> ProbeModelAsync(CancellationToken ct = default)
+    {
+        if (_modelChecked) return ModelProbeResult.Matched;
+        byte[] psd;
+        try
+        {
+            psd = await ReadModelAsync(ct);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[{GetType().Name}] Model probe: no answer ({ex.Message}) — identity unconfirmed.");
+            return ModelProbeResult.Silent;
+        }
+        if (psd.Length >= 6 && psd.AsSpan(0, 6).SequenceEqual(ExpectedPsd))
+        {
+            _modelChecked = true;
+            return ModelProbeResult.Matched;
+        }
+        Console.WriteLine($"[{GetType().Name}] Model probe: device answered " +
+            $"{Convert.ToHexString(psd)} — not this model (expected {Convert.ToHexString(ExpectedPsd)}).");
+        return ModelProbeResult.Mismatched;
+    }
+
     // ── Block helpers (same numbers everywhere the families agree) ─────────
     protected Task<byte[]> ReadConfigAsync(CancellationToken ct)
-        => ReadBlockAsync(ReadConfigCmd, 0, SinoWealthCommand.ConfigSize, ct);
+        => ReadBlockAsync(ReadConfigCmd, 0, SinoWealthCommand.ConfigSize, ct: ct);
     protected Task WriteConfigAsync(byte[] cfg, CancellationToken ct)
         => WriteBlockAsync(WriteConfigCmd, 0, cfg, ct);
 
     protected Task<byte[]> ReadPaletteAsync(CancellationToken ct)
-        => ReadBlockAsync(ReadPaletteCmd, 0, SinoWealthCommand.PaletteSize, ct);
+        => ReadBlockAsync(ReadPaletteCmd, 0, SinoWealthCommand.PaletteSize, ct: ct);
     protected Task WritePaletteAsync(byte[] palette, CancellationToken ct)
         => WriteBlockAsync(WritePaletteCmd, 0, palette, ct);
 
+    // The matrix may arrive short — real boards declare 36 of 37 packets and
+    // leave out the unused slot 126 plus the 5A A5 trailer (hardware-verified
+    // on an F87 Pro). ApplyRemaps restores the trailer before write-back.
     protected Task<byte[]> ReadMatrixLayerAsync(int layer, CancellationToken ct)
         => ReadBlockAsync(ReadMatrixCmd, layer, SinoWealthCommand.MatrixSize, ct);
     protected Task WriteMatrixLayerAsync(int layer, byte[] matrix, CancellationToken ct)
@@ -121,7 +166,9 @@ public abstract class SinoWealthKeyboard : AjazzKeyboard
         IReadOnlyCollection<(int KeyIndex, byte OwnCode)>? cleared,
         CancellationToken ct = default)
     {
-        await CheckModelAsync(ct);
+        // The remap rewrite is the destructive one (zeros = disabled keys):
+        // it demands a VERIFIED model, not merely a contradicted one.
+        await CheckModelAsync(requireVerified: true, ct);
         var layer = await ReadMatrixLayerAsync(0, ct);
         SinoWealthCommand.ApplyRemaps(layer, table, cleared);
         await WriteMatrixLayerAsync(0, layer, ct);

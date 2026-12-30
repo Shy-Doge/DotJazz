@@ -175,20 +175,25 @@ public class SinoModelCheckTests
     private static readonly byte[] F99Psd = [0x03, 0x00, 0x00, 0x00, 0x00, 0xA4];
 
     private static byte[] ModelReply(byte[] psd) =>
-        SinoRadioFrame(0x05, psd);
+        RadioFrame(0x05, 1, 0, 0, Pad14(psd));
 
-    private static byte[] SinoRadioFrame(byte cmd, byte[] psd)
+    private static byte[] RadioFrame(byte cmd, byte count, byte idx, int arg, byte[] data)
     {
-        var data = new byte[14];
-        psd.CopyTo(data, 0);
         var f = new byte[20];
-        f[0] = 0x13; f[1] = cmd; f[2] = 1; f[3] = 0;
-        f[4] = 14;                      // arg 0, len 14
+        f[0] = 0x13; f[1] = cmd; f[2] = count; f[3] = idx;
+        f[4] = (byte)((arg & 0x0F) << 4 | data.Length & 0x0F);
         data.CopyTo(f.AsSpan(5));
         byte sum = 0;
         for (int i = 0; i < 19; i++) sum += f[i];
         f[19] = sum;
         return f;
+    }
+
+    private static byte[] Pad14(byte[] b)
+    {
+        var r = new byte[14];
+        b.CopyTo(r, 0);
+        return r;
     }
 
     private static int ModelReads(FakeHidStream s) =>
@@ -249,7 +254,9 @@ public class SinoModelCheckTests
     public async Task SilentBoard_StillProceeds_AndRechecksNextTime()
     {
         // The model read itself failing (sleeping board) must not be a hard
-        // stop: the write attempts have their own echo timeouts to fail on.
+        // stop for MACROS: the write attempts have their own echo timeouts
+        // to fail on. (The key-matrix rewrite is stricter — see
+        // RemapWrite_BlockedWhileModelUnverified.)
         var stream = new FakeHidStream { AckBudget = 0 };
         var kb = new AulaF99Wireless(stream);
 
@@ -262,5 +269,65 @@ public class SinoModelCheckTests
         await Assert.ThrowsAsync<TimeoutException>(
             () => kb.SendSinoMacrosAsync(NoMacros()));
         Assert.Equal(2, ModelReads(stream));
+    }
+
+    private static bool HasCmd(FakeHidStream s, byte cmd) =>
+        s.ReportWrites.Any(r => r.Data.Length == 19 && r.Data[0] == cmd);
+
+    [Fact]
+    public async Task RemapWrite_BlockedWhileModelUnverified()
+    {
+        // The matrix rewrite is destructive (a zero is "key disabled"), so
+        // it demands a VERIFIED identity — silence is not absence of
+        // contradiction when the write can do damage.
+        var stream = new FakeHidStream();
+        var kb = new AulaF99Wireless(stream);
+
+        var ex = await Assert.ThrowsAsync<IOException>(
+            () => kb.SendSinoKeyRemapAsync(new Core.Utils.KeyRemapTable(), null));
+        Assert.Contains("model", ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.False(HasCmd(stream, 0x41));   // never even read the matrix
+        Assert.False(HasCmd(stream, 0x01));   // never wrote it back
+    }
+
+    [Fact]
+    public async Task RemapWrite_Succeeds_OnTheRealBoardShape_AndRepairsTheOmittedTrailer()
+    {
+        // Hardware-verified F87 Pro behavior: the matrix read arrives as 36
+        // declared packets (504 bytes) — the unused end and the 5A A5
+        // trailer are left out. The write-back is the full 512 and must
+        // carry the restored trailer on its last packet.
+        const int declared = 36;                  // what the board announces
+        var stream = new FakeHidStream();
+        stream.AutoRespond = w =>
+        {
+            if (w.Length != 19) return null;
+            if (w[0] == 0x05 && (w[3] & 0x0F) == 0) return ModelReply(F99Psd);
+            if (w[0] == 0x41 && (w[3] & 0x0F) == 0)   // matrix layer 0 request
+            {
+                byte[][] packets = new byte[declared][];
+                for (int i = 0; i < declared; i++)
+                {
+                    var data = new byte[14];
+                    data[0] = (byte)(0x40 + i);       // recognizable content
+                    packets[i] = RadioFrame(0x41, declared, (byte)i, 0, data);
+                }
+                for (int i = declared - 1; i >= 1; i--) stream.ReadQueue.Enqueue(packets[i]);
+                return packets[0];
+            }
+            return (byte[])w.Clone();                 // echo every write packet
+        };
+        var kb = new AulaF99Wireless(stream);
+
+        await kb.SendSinoKeyRemapAsync(new Core.Utils.KeyRemapTable(), null);
+
+        // Write-back happened, full 512 bytes = 37 packets (idx 0..36)…
+        Assert.True(HasCmd(stream, 0x01));
+        var lastPacket = stream.ReportWrites.Single(
+            r => r.Data.Length == 19 && r.Data[0] == 0x01 && r.Data[2] == 36);
+        // …and its final 8 bytes (matrix 504..511) end in the repaired trailer.
+        Assert.Equal(0x5A, lastPacket.Data[10]);
+        Assert.Equal(0xA5, lastPacket.Data[11]);
+        Assert.Equal(1, ModelReads(stream));         // identity confirmed once
     }
 }

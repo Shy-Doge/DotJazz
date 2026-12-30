@@ -99,15 +99,12 @@ public sealed partial class StudioSession : IAsyncDisposable
             _storedDeviceRemapKeys[k] = v;
     }
 
-    /// <summary>The persisted map including the live device's current one —
-    /// for BuildSnapshot.</summary>
-    public Dictionary<string, List<int>> CaptureDeviceRemapKeys()
-    {
-        var map = new Dictionary<string, List<int>>(_storedDeviceRemapKeys);
-        if (Keyboard is not null)
-            map[DeviceKey(Keyboard)] = [.. _deviceRemapKeys.OrderBy(k => k)];
-        return map;
-    }
+    /// <summary>The persisted map as stored — BuildSnapshot calls this on any
+    /// change, including before a connect has seeded the live set, so the
+    /// just-saved map must not be overwritten (with empty, say) by a device
+    /// state that was never established. Push success writes straight into
+    /// the stored map, so it is never behind the live one.</summary>
+    public Dictionary<string, List<int>> CaptureDeviceRemapKeys() => new(_storedDeviceRemapKeys);
 
     public string? LastError { get; private set; }
 

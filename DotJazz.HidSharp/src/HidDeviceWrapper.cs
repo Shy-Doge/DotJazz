@@ -7,11 +7,13 @@ public sealed class HidDeviceWrapper : IHidDevice
 {
     private readonly HidDevice _inner;
     private readonly ushort _usagePage;
+    private readonly ushort[] _usagePages;
 
     public HidDeviceWrapper(HidDevice inner)
     {
         _inner = inner;
         _usagePage = HidDeviceExtensions.GetUsagePage(inner);
+        _usagePages = HidDeviceExtensions.GetUsagePages(inner);
     }
 
     public ushort  VendorId              => (ushort)_inner.VendorID;
@@ -19,6 +21,7 @@ public sealed class HidDeviceWrapper : IHidDevice
     public ushort  ReleaseNumber         => (ushort)_inner.ReleaseNumberBcd;
     public string  DevicePath            => _inner.DevicePath;
     public ushort  UsagePage             => _usagePage;
+    public System.Collections.Generic.IReadOnlyList<ushort> UsagePages => _usagePages;
     public string  ProductName           => _inner.ProductName;
     public int     MaxOutputReportLength { get { try { return _inner.GetMaxOutputReportLength(); } catch { return 0; } } }
 

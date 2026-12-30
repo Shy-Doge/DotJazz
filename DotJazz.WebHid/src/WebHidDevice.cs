@@ -27,6 +27,9 @@ public sealed class WebHidDevice : IHidDevice
     public ushort ReleaseNumber         => 0; // not exposed by WebHID
     public string DevicePath            => _info.DevicePath;
     public ushort UsagePage             => _info.UsagePage;
+    // Fallback for wrappers describing older blobs without the list.
+    public System.Collections.Generic.IReadOnlyList<ushort> UsagePages
+        => _info.UsagePages is { Length: > 0 } pages ? pages : new[] { _info.UsagePage };
     public string ProductName           => _info.ProductName ?? string.Empty;
     public int    MaxOutputReportLength => 64; // WebHID doesn't expose this; 64 is standard HID
 
@@ -41,6 +44,7 @@ public sealed class WebHidDevice : IHidDevice
         public ushort VendorId { get; set; }
         public ushort ProductId { get; set; }
         public ushort UsagePage { get; set; }
+        public ushort[]? UsagePages { get; set; }
         public string? ProductName { get; set; }
         public string DevicePath { get; set; } = string.Empty;
     }

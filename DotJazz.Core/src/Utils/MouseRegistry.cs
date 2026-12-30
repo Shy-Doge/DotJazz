@@ -64,9 +64,9 @@ public static class MouseRegistry
                 continue;
             }
 
-            if (device.UsagePage != desc.UsagePage)
+            if (!device.UsagePages.Contains(desc.UsagePage))
             {
-                Console.WriteLine($"[MouseRegistry] Skip '{device.ProductName}' ({device.DevicePath}): UsagePage {device.UsagePage:X4} != expected {desc.UsagePage:X4}");
+                Console.WriteLine($"[MouseRegistry] Skip '{device.ProductName}' ({device.DevicePath}): UsagePages [{string.Join(", ", device.UsagePages.Select(p => p.ToString("X4")))}] contain no {desc.UsagePage:X4}");
                 continue;
             }
 

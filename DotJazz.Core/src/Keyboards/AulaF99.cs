@@ -40,8 +40,11 @@ public sealed class AulaF99 : SinoWealthKeyboard
     public override KeyboardFeatures Features =>
         KeyboardFeatures.Rgb | KeyboardFeatures.KeyRemap | KeyboardFeatures.Macros;
 
-    // ── Model identity (KB.ini: Psd=3,0,0,0,0,A4) ──────────────────────────
-    protected override byte[] ExpectedPsd => [0x03, 0x00, 0x00, 0x00, 0x00, 0xA4];
+    // ── Model identity ─────────────────────────────────────────────────────
+    // KB.ini lists a Psd PER TRANSPORT (marcoslor's table, cross-checked
+    // against a real F87 Pro): the F99 answers ...00 A4 over the dongle but
+    // ...00 9A on the cable. Expecting A4 here would refuse a wired F99.
+    protected override byte[] ExpectedPsd => [0x03, 0x00, 0x00, 0x00, 0x00, 0x9A];
 
     public AulaF99(IHidStream stream) : base(stream) => _proto = new SinoWiredProtocol(stream);
 

@@ -11,6 +11,11 @@ public interface IHidDevice
     ushort ReleaseNumber { get; }
     string DevicePath { get; }
     ushort UsagePage { get; }
+    /// <summary>Every usage page the device exposes. A device may carry
+    /// several vendor-defined collections (the AULA 2.4G dongle declares
+    /// FF04 AND FF02 — the protocol one is not necessarily first), so
+    /// registry matching must consider them all, not one "primary" page.</summary>
+    System.Collections.Generic.IReadOnlyList<ushort> UsagePages => new[] { UsagePage };
     string ProductName { get; }
     int MaxOutputReportLength { get; }
 

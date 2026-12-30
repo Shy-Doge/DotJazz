@@ -21,6 +21,21 @@ public readonly struct KeyboardKind : IEquatable<KeyboardKind>
 
 public enum CommunicationFormat { Direct, Standard, SinoWealth }
 
+/// <summary>Outcome of the optional wire-level identity probe
+/// (AjazzKeyboard.ProbeModelAsync) used to disambiguate models that share
+/// a USB id — see KeyboardRegistry.TryOpenAsync.</summary>
+public enum ModelProbeResult
+{
+    /// <summary>This model family has no model command (unique USB ids).</summary>
+    NotSupported,
+    /// <summary>The board confirmed this exact model.</summary>
+    Matched,
+    /// <summary>The board answered — with a different model's identity.</summary>
+    Mismatched,
+    /// <summary>The board answered nothing (asleep, or the cable owns it).</summary>
+    Silent,
+}
+
 /// <summary>
 /// Base class for all supported keyboards.
 /// </summary>
@@ -45,6 +60,16 @@ public abstract class AjazzKeyboard : IAjazzKeyboard
 
     public abstract int KeyboardSize { get; }
     public KeyboardKind Kind => new(GetType());
+
+    /// <summary>
+    /// Wire-level identity probe for models that SHARE a USB id (the SinoWealth
+    /// line): read the model command so the registry can pick the right class
+    /// instead of relying on enumeration order. Families with unique ids
+    /// return NotSupported and are selected exactly as before, traffic-free.
+    /// Implementations must not throw on a silent board — return Silent.
+    /// </summary>
+    public virtual Task<ModelProbeResult> ProbeModelAsync(CancellationToken ct = default)
+        => Task.FromResult(ModelProbeResult.NotSupported);
 
     /// <summary>Read a HID report into buf.</summary>
     public virtual Task<int> ReadAsync(byte[] buf, CancellationToken ct = default) => Stream.ReadAsync(buf, ct);

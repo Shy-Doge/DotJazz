@@ -153,11 +153,14 @@ internal sealed class SinoRadioProtocol
 
     /// <summary>
     /// Request a block (empty-body frame) and reassemble the reply by
-    /// packet index. Within the LAST packet the unused tail bytes stay
-    /// zero (the firmware leaves them and — over the radio — the 5A A5
-    /// trailer out), but a block with a MISSING PACKET throws: the holes
-    /// would be zero bytes the caller writes straight back to the device,
-    /// silently disabling whatever lived there.
+    /// packet index. The board may declare FEWER packets than the block
+    /// needs — verified on an F87 Pro: a matrix comes back as 36 packets
+    /// (504 bytes), leaving out the unused end and the 5A A5 trailer (see
+    /// docs/sino-protocol.md). Those trailing bytes stay zero here; callers
+    /// that write the block back must account for them (the matrix writer
+    /// restores the trailer). What must NEVER pass is a missing packet
+    /// among those the board DID declare: the hole would be zero bytes the
+    /// caller writes straight back, silently disabling whatever lived there.
     /// </summary>
     public async Task<byte[]> ReadBlockAsync(byte readCmd, int arg, int size, CancellationToken ct = default)
     {
@@ -189,10 +192,11 @@ internal sealed class SinoRadioProtocol
                     throw new IOException(
                         $"SinoRadio read {readCmd:X2}: device declared {declared} packets");
                 // The count is the BOARD's block size, which may exceed what
-                // we asked for (and per the transport docs may also come in
-                // smaller, with the unused tail left out) — packets past the
-                // requested size are not ours to wait for, but every packet
-                // the board says it WILL send must actually arrive.
+                // we asked for (and on real boards comes in SMALLER: the
+                // unused tail and its trailer are simply left out) — packets
+                // past the requested size are not ours to wait for, and
+                // packets the board never declared are not missing. Every
+                // packet it DID declare must actually arrive, though.
                 count = Math.Min(declared, expected);
                 seen.AddRange(new bool[count]);
             }
@@ -226,7 +230,7 @@ internal sealed class SinoRadioProtocol
     {
         try
         {
-            var block = await ReadBlockAsync(0x4A, 0, DataPerPacket, ct);
+            var block = await ReadBlockAsync(0x4A, 0, DataPerPacket, ct: ct);
             int percent = block[0];
             return percent is >= 0 and <= 100 ? percent : (int?)null;
         }
