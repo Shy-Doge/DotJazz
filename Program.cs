@@ -149,16 +149,23 @@ await using var task = new KeyboardTask(config, enumerator, log);
 var mouseLog = loggerFactory.CreateLogger("DotJazz.Mouse");
 await using var mouseTask = new MouseTask(config, enumerator, mouseLog);
 
+// Ctrl+C cancels the loops; the devices are NOT disposed here. Disposing
+// under a running poll/refresh would yank streams out from under the task
+// loops mid-command. The cancellation unwinds RunAsync (its awaits observe
+// the token), WhenAll waits for both loops to actually finish, and the
+// await-using disposals at the end of this scope then close the devices
+// exactly once, with nothing else touching them.
+using var shutdown = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) =>
 {
     e.Cancel = true;
     log.LogInformation("Shutting down...");
-    // Sync-blocking DisposeAsync here is fine — this is the native console
-    // app on a real threadpool, not single-threaded WASM. CancelKeyPress's
-    // handler signature is sync void, so this can't be awaited directly.
-    task.DisposeAsync().AsTask().GetAwaiter().GetResult();
-    mouseTask.DisposeAsync().AsTask().GetAwaiter().GetResult();
+    shutdown.Cancel();
 };
 
-await Task.WhenAll(task.RunAsync(), mouseTask.RunAsync());
+try
+{
+    await Task.WhenAll(task.RunAsync(shutdown.Token), mouseTask.RunAsync(shutdown.Token));
+}
+catch (OperationCanceledException) { }   // normal Ctrl+C exit
 return 0;

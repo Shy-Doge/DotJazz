@@ -18,8 +18,14 @@ public sealed class Ak820 : AjazzKeyboard
 
     // ── Capabilities ──────────────────────────────────────────────────────
     public override CommunicationFormat CommunicationFormat => CommunicationFormat.Direct;
-    public override KeyboardFeatures    Features =>
-        KeyboardFeatures.Rgb | KeyboardFeatures.TimeSync | KeyboardFeatures.GifUpload;
+    // RGB writes go out as raw Direct frames (WriteAsync above) and are the
+    // only feature implemented on this framing. Time sync and GIF upload are
+    // built on the Standard 04-session and have NOT been confirmed on an
+    // AK820 — on a Direct board they would open a session the firmware may
+    // ignore or stall. Until verified on hardware, do not advertise them:
+    // both would otherwise run implicitly (time sync on every connect, and
+    // the studio/CLI offering a screen upload). Re-add with hardware proof.
+    public override KeyboardFeatures    Features => KeyboardFeatures.Rgb;
     public override ScreenInfo?         Screen => new(320, 240);
 
     // ── Constructor ───────────────────────────────────────────────────────

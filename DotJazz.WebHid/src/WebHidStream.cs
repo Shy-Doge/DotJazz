@@ -27,8 +27,27 @@ public sealed class WebHidStream : IHidStream
     // report) fails with NotAllowedError, which is why the wireless
     // keyboards could never write through the browser (wired boards go via
     // SetFeatureAsync and were unaffected).
-    public Task WriteAsync(byte[] buf, CancellationToken ct = default)
-        => _ref.InvokeVoidAsync("sendReport", ct, buf[0], buf[1..]).AsTask();
+    public async Task WriteAsync(byte[] buf, CancellationToken ct = default)
+    {
+        if (buf.Length <= 65)
+        {
+            await _ref.InvokeVoidAsync("sendReport", ct, buf[0], buf[1..]).AsTask();
+            return;
+        }
+
+        // Raw block write (GIF upload): the WHOLE buffer is data — native
+        // HID splits an oversized write into consecutive default-ID output
+        // reports, so do the same here. One oversized sendReport dies with
+        // NotAllowedError, and webhid.js's size fallback would silently
+        // truncate every 4096-byte chunk to its first 32 bytes.
+        for (int off = 0; off < buf.Length; off += 64)
+        {
+            int len = Math.Min(64, buf.Length - off);
+            var slice = new byte[len];
+            Array.Copy(buf, off, slice, 0, len);
+            await _ref.InvokeVoidAsync("sendReport", ct, (byte)0, slice).AsTask();
+        }
+    }
 
     public Task WriteReportAsync(byte reportId, byte[] data, CancellationToken ct = default)
         => _ref.InvokeVoidAsync("sendReport", ct, reportId, data).AsTask();

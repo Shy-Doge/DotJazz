@@ -147,8 +147,9 @@ function wrapDevice(device, ordinal = 0) {
         },
 
         // timeoutMs: how long to wait for the next inputreport event before
-        // giving up and returning null (Core treats this the same as the
-        // try/catch-swallowed timeouts it already tolerates on native HID).
+        // giving up and returning null (Core treats a null the same as the
+        // timeouts it already tolerates on native HID — but see the splice
+        // below: a stale resolver must not survive to eat the next report).
         receiveReport(timeoutMs) {
             return new Promise((resolve) => {
                 // A report that arrived before anyone asked (device answered
@@ -162,18 +163,25 @@ function wrapDevice(device, ordinal = 0) {
                     return;
                 }
                 let settled = false;
-                const timer = setTimeout(() => {
-                    if (settled) return;
-                    settled = true;
-                    resolve(null);
-                }, timeoutMs);
-
-                pendingResolvers.push((data) => {
+                const resolver = (data) => {
                     if (settled) return;
                     settled = true;
                     clearTimeout(timer);
                     resolve(data);
-                });
+                };
+                const timer = setTimeout(() => {
+                    if (settled) return;
+                    settled = true;
+                    // Remove ourselves: a resolver left behind would be
+                    // resolved-and-discarded by the NEXT inputreport (the
+                    // event handler clears the whole array), swallowing that
+                    // report instead of queueing it for the next ReadAsync.
+                    const i = pendingResolvers.indexOf(resolver);
+                    if (i >= 0) pendingResolvers.splice(i, 1);
+                    resolve(null);
+                }, timeoutMs);
+
+                pendingResolvers.push(resolver);
             });
         },
 
@@ -208,10 +216,11 @@ function wrapDeviceList(devices) {
 }
 
 window.WebHid = {
-    // Toggle from the DevTools console: `WebHid.logReports = false`.
+    // Opt-in trace: enable from the DevTools console with `WebHid.logReports = true`.
     // Logs every feature report written/read so protocol issues on real
-    // hardware are visible without a serial sniffer.
-    logReports: true,
+    // hardware are visible without a serial sniffer. Off by default — a GIF
+    // upload floods the console with hundreds of frames per second.
+    logReports: false,
 
     isSupported() {
         return 'hid' in navigator;

@@ -1,9 +1,6 @@
 :root{
   color-scheme:dark;
   --bg-0:#000;
-  --bg-1:#0f1012;
-  --bg-2:#161719;
-  --panel:#17191c;
   --panel-edge:#26292e;
   --deck:#212327;
   --key-top:#3c3f45;
@@ -33,7 +30,6 @@
   --legend-shadow:0 1px 2px rgba(0,0,0,.85), 0 0 1px rgba(0,0,0,.6);
   /* Ajazz brand red is the default accent; Home.razor overrides these on
      :root with the selected effect color once a keyboard is connected. */
-  --brand-red:#e10600;
   --steel:#e10600;
   --steel-dim:#6e1216;
   --accent:#e10600;
@@ -54,9 +50,6 @@
 html.light{
   color-scheme:light;
   --bg-0:#e9ebee;
-  --bg-1:#f4f5f7;
-  --bg-2:#eceef1;
-  --panel:#ffffff;
   --panel-edge:#c9cdd3;
   --deck:#dfe2e6;
   --key-top:#ffffff;
@@ -475,6 +468,9 @@ a.icon-btn:hover{ transform:none; color:var(--steel); border-color:var(--steel-d
   border-radius:var(--radius-key);
   background: linear-gradient(180deg, var(--key-top) 0%, var(--key-bottom) 100%);
   border:1px solid var(--key-edge);
+  /* keys are real <button>s (focusable, Enter/Space opens the remap modal) —
+     flatten the UA chrome; every visible property below is ours. */
+  -webkit-appearance:none; appearance:none; margin:0;
   box-shadow:
           inset 0 1px 0 rgba(255,255,255,.08),
           inset 0 -2px 3px rgba(0,0,0,.35),
@@ -493,6 +489,11 @@ a.icon-btn:hover{ transform:none; color:var(--steel); border-color:var(--steel-d
   overflow:visible; flex-shrink:0;
 }
 .key .legend{ position:relative; z-index:3; pointer-events:none; }
+
+/* Focus ring for keyboard navigation — the deck keys are buttons, and this
+   is how Tab-ing across the board is visible. No z-index here on purpose:
+   .key must stay a plain box, and the ring fits inside the 6px gap. */
+.key:focus-visible{ outline:2px solid var(--steel); outline-offset:2px; }
 
 /* Live key-press animation: WebHid.startKeyTap toggles .pressed from the
    keyboard's boot reports; the pointerdown listener in index.html toggles
@@ -1056,7 +1057,11 @@ html.light .dropdown-menu{ box-shadow:0 14px 30px -10px rgba(35,40,48,.28); }
   font-size:13px; color:var(--ink-1); transition:.1s;
 }
 .dropdown-item:hover{ background:var(--hover); color:var(--ink-0); }
+/* Keyboard-highlighted option (arrow keys in the Dropdown listbox) — same
+   look as hover, driven by the component's active index. */
+.dropdown-item.highlighted{ background:var(--hover); color:var(--ink-0); }
 .dropdown-item.selected{ color:var(--steel); background:color-mix(in srgb, var(--steel) 10%, transparent); }
+.dropdown-item.selected.highlighted{ color:var(--steel); }
 .dropdown-item .tick{ flex-shrink:0; }
 
 /* Range sliders — --fill is now set inline per-slider from Razor code

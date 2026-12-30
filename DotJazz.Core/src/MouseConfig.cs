@@ -42,12 +42,22 @@ public sealed class MouseConfig
         {
             var l = cfg.Light;
             if (lightTable.TryGetValue("on", out var on) && on is bool b) l.On = b;
-            if (lightTable.TryGetValue("mode", out var mode) && mode is long ml) l.Mode = (int)ml;
+            if (lightTable.TryGetValue("mode", out var mode) && mode is long ml) l.Mode = (int)ByteRange("light.mode", ml, 255);
             if (lightTable.TryGetValue("color", out var color)) l.Color = Color.Parse(color!.ToString()!);
-            if (lightTable.TryGetValue("speed", out var speed) && speed is long sl) l.Speed = (int)sl;
-            if (lightTable.TryGetValue("brightness", out var bright) && bright is long bl) l.Brightness = (int)bl;
+            if (lightTable.TryGetValue("speed", out var speed) && speed is long sl) l.Speed = (int)ByteRange("light.speed", sl, 9);
+            if (lightTable.TryGetValue("brightness", out var bright) && bright is long bl) l.Brightness = (int)ByteRange("light.brightness", bl, 9);
         }
 
         return cfg;
     }
+
+    /// <summary>
+    /// The light fields land in single flash bytes (MouseTask.Project casts
+    /// them). Out-of-range values would silently wrap — reject them at parse
+    /// time instead, where the error is reported with the field's name.
+    /// </summary>
+    private static long ByteRange(string name, long value, long max)
+        => value >= 0 && value <= max
+            ? value
+            : throw new FormatException($"{name} must be 0..{max}, got {value}");
 }

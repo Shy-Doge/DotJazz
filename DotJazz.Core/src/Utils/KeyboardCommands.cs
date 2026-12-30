@@ -43,9 +43,10 @@ public sealed class KeyboardCommands
             return;
         }
 
-        await using var proto = await StandardProtocol.BeginAsync(_keyboard, ct);
+        var proto = await StandardProtocol.BeginAsync(_keyboard, ct);
         await proto.CmdAsync(RgbCommand.PreHeader, byte9: 0x01, ct: ct);
         await proto.WriteAsync(RgbCommand.BuildPayload(rgb), ct);
+        await proto.SaveAsync(ct);
     }
 
     public async Task SendResponseLevelAsync(ResponseLevel level, SleepTime sleep, CancellationToken ct = default)
@@ -61,7 +62,7 @@ public sealed class KeyboardCommands
 
         // Sleep and ResponseLevel share command 0x17 and the same payload register,
         // so they're always sent together in one packet — see ResponseLevelCommand.
-        await using var proto = await StandardProtocol.BeginAsync(_keyboard, ct);
+        var proto = await StandardProtocol.BeginAsync(_keyboard, ct);
         await proto.CmdAsync(ResponseLevelCommand.CmdByte,
             byte9: ResponseLevelCommand.CmdByte9,
             byte3: ResponseLevelCommand.CmdByte3,
@@ -81,9 +82,10 @@ public sealed class KeyboardCommands
             return;
         }
 
-        await using var proto = await StandardProtocol.BeginAsync(_keyboard, ct);
+        var proto = await StandardProtocol.BeginAsync(_keyboard, ct);
         await proto.CmdAsync(TimeSyncCommand.PreHeader, byte9: 0x01, ct: ct);
         await proto.WriteAsync(TimeSyncCommand.BuildPayload(localTime), ct);
+        await proto.SaveAsync(ct);
     }
 
     public async Task SendKeyRemapAsync(KeyRemapTable table, CancellationToken ct = default)
@@ -118,7 +120,7 @@ public sealed class KeyboardCommands
             return;
         }
 
-        await using var proto = await StandardProtocol.BeginAsync(_keyboard, ct);
+        var proto = await StandardProtocol.BeginAsync(_keyboard, ct);
         await proto.CmdAsync(RemapKeyCommand.CmdByte, byte9: RemapKeyCommand.CmdByte9, ct: ct);
 
         foreach (var pkt in table.BuildPackets())
@@ -177,12 +179,12 @@ public sealed class KeyboardCommands
         int pages = img.Bytes.Length / MacroImageCommand.WiredBlockSize;
 
         await _keyboard.WriteAsync(StandardProtocol.ControlMsg(0x19), ct);   // MACRO_BEGIN (erases)
-        await MacroAckAsync(ct);
+        await MacroAckAsync("begin", ct);
         var hdr = StandardProtocol.ControlMsg(0x15);                          // MACRO_DATA + count
         hdr[9]  = (byte)pages;
         hdr[10] = (byte)(pages >> 8);
         await _keyboard.WriteAsync(hdr, ct);
-        await MacroAckAsync(ct);
+        await MacroAckAsync("page count", ct);
 
         await Task.Delay(30, ct);           // vendor pacing around the pages
         var buf = new byte[65];
@@ -194,13 +196,35 @@ public sealed class KeyboardCommands
         await Task.Delay(30, ct);
 
         await _keyboard.WriteAsync(StandardProtocol.ControlMsg(0x02), ct);    // SAVE
-        await MacroAckAsync(ct);
+        await MacroAckAsync("save", ct);
     }
 
-    private async Task MacroAckAsync(CancellationToken ct)
+    /// <summary>
+    /// Wait for the macro session's per-step acknowledgement. A missing reply
+    /// throws — the flash image is erased before the pages arrive, so writing
+    /// on without confirmation could leave the board with a truncated table
+    /// that every caller still believes was saved. Cancellation propagates.
+    /// </summary>
+    private async Task MacroAckAsync(string what, CancellationToken ct)
     {
         var ack = new byte[65];
-        try { await _keyboard.ReadAsync(ack, ct); } catch { }
+        int n;
+        try
+        {
+            n = await _keyboard.ReadAsync(ack, ct);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            n = 0;   // read timeout — treated as "no reply" below
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw new DeviceUnresponsiveException(
+                $"{_keyboard.Name} did not answer the macro {what} acknowledgement.", ex);
+        }
+        if (n <= 0)
+            throw new DeviceUnresponsiveException(
+                $"{_keyboard.Name} did not acknowledge the macro {what} (no reply).");
     }
 
     public async Task SendGifAsync(List<(byte[] Pixels, int DelayMs)> frames, CancellationToken ct = default, IProgress<double>? progress = null)
@@ -213,23 +237,63 @@ public sealed class KeyboardCommands
 
         var (payload, chunkCount) = GifUploadCommand.BuildPayload(frames, screen);
 
-        await using var proto = await StandardProtocol.BeginAsync(_keyboard, ct);
+        var proto = await StandardProtocol.BeginAsync(_keyboard, ct);
 
         // IMAGE_CFG — unique framing, doesn't fit standard Cmd()
         await _keyboard.WriteAsync(GifUploadCommand.BuildImageCfgCmd(chunkCount), ct);
-        try { await _keyboard.ReadAsync(new byte[65], ct); } catch { }
+        await RequireReplyAsync("image configuration", ct);
 
-        // Data chunks use WriteRaw/ReadInterrupt, not the standard Write/Read
+        // Data chunks use WriteRaw/ReadInterrupt, not the standard Write/Read.
+        // Each chunk must be answered before the next is sent (the firmware's
+        // flow control); a dropped reply aborts the upload rather than letting
+        // it "succeed" with frames the board never stored.
         for (int p = 0; p < chunkCount && !ct.IsCancellationRequested; p++)
         {
             var chunk = new byte[GifUploadCommand.ChunkSize];
             Buffer.BlockCopy(payload, p * GifUploadCommand.ChunkSize, chunk, 0, GifUploadCommand.ChunkSize);
             await _keyboard.WriteRawAsync(chunk, ct);
-            try { await _keyboard.ReadInterruptAsync(new byte[64], ct); } catch { }
+            await RequireReplyAsync($"chunk {p + 1}/{chunkCount}", ct, interrupt: true);
             progress?.Report((p + 1) / (double)chunkCount);
         }
 
         await proto.SaveAsync(ct);
         // No Finish — do NOT send 04 F0, breaks persistence
+    }
+
+    /// <summary>
+    /// Read one report on the channel the GIF session answers with; a timeout
+    /// or stream error becomes DeviceUnresponsiveException (cancellation
+    /// propagates). See MacroAckAsync for why missing replies must fail loud.
+    /// </summary>
+    private async Task RequireReplyAsync(string what, CancellationToken ct, bool interrupt = false)
+    {
+        // Buffer length must match the channel's report size (64 interrupt,
+        // 65 feature — first byte is the report ID).
+        var buf = new byte[interrupt ? 64 : 65];
+        // Two windows before declaring the board dead: a flash write can
+        // answer after the first ReadTimeout elapses (the old lenient loop
+        // tolerated exactly that by swallowing the timeout and reading the
+        // late reply on the next chunk).
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            int n;
+            try
+            {
+                n = interrupt ? await _keyboard.ReadInterruptAsync(buf, ct)
+                              : await _keyboard.ReadAsync(buf, ct);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                n = 0;   // read timeout — maybe just a slow flash write
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                throw new DeviceUnresponsiveException(
+                    $"{_keyboard.Name} did not answer the {what} (GIF upload).", ex);
+            }
+            if (n > 0) return;
+        }
+        throw new DeviceUnresponsiveException(
+            $"{_keyboard.Name} did not acknowledge the {what} (GIF upload, no reply).");
     }
 }

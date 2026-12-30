@@ -245,7 +245,12 @@ public partial class MousePanel : IDisposable
     private bool _showMouseMapModal;
     private int _mouseMapBtn;
     private bool _mouseMapLockSub;
+    private bool _mouseMapMacroTab;            // actions (false) / run macro (true)
     private string _mouseMapSearch = "";
+
+    // Same picker shape as the keyboard's Remap Key modal (Home.razor).
+    private static readonly (string Label, bool Macro)[] RemapTabs =
+        [("Action", false), ("Run macro", true)];
 
     // Preview tooltip: "Back Button" factory, "Back Button → DPI Cycle" when remapped.
     public string MouseTip(int btn)
@@ -262,11 +267,27 @@ public partial class MousePanel : IDisposable
         if (Session.Mouse is not { } m || !m.Features.HasFlag(MouseFeatures.Remap)) return;
         _mouseMapBtn = btn;
         _mouseMapLockSub = false;
+        _mouseMapMacroTab = false;
         _mouseMapSearch = "";
         _showMouseMapModal = true;
+        // The Run-macro tab reads the cached slots; kick the one-time flash
+        // scan here so switching tabs needs no waiting of its own (no-op
+        // once loaded; NotifyChanged re-renders the panel when it lands).
+        _ = Session.EnsureMouseMacrosLoadedAsync();
+        // Deck clicks arrive through a component ref from Home (the preview
+        // lives in the stage, the modal here). Blazor only re-renders the
+        // handler's own component, and MousePanel has no parameters to mark
+        // it dirty — so the popup must ask for its own render. Sidebar-row
+        // clicks re-render anyway; the extra schedule coalesces away.
+        StateHasChanged();
     }
 
     private void CloseMouseMapModal() => _showMouseMapModal = false;
+
+    // Panel-level escape hatch (the keyboard's Clear-all-remaps twin): puts
+    // every button back on its factory key, so a mouse whose only left click
+    // sits on an awkward button is never stuck.
+    private async Task ClearAllMouseMapsAsync() => await Session.ClearKeyFunctionsAsync();
 
     // The Macros panel scans its five slots on first expand (~1 s of flash
     // reads) so connecting never waits on them.
@@ -287,7 +308,9 @@ public partial class MousePanel : IDisposable
     private IEnumerable<(string Group, string Label, MouseKeyFunction Fn)> FilteredMouseActions()
     {
         var acts = RemapActions.AsEnumerable();
-        // Vendor rule: the left button must stay clickable.
+        // Vendor rule: the left button can't be disabled. Everything else is
+        // free — losing the last Left Button mapping is fine, and "Clear all
+        // remaps" restores factory if the mouse ends up clickless.
         if (_mouseMapBtn == 0) acts = acts.Where(a => a.Fn.Type != MouseKeyType.Disable);
         if (!string.IsNullOrWhiteSpace(_mouseMapSearch))
             acts = acts.Where(a => a.Label.Contains(_mouseMapSearch, StringComparison.OrdinalIgnoreCase));
@@ -301,6 +324,16 @@ public partial class MousePanel : IDisposable
         _showMouseMapModal = false;
         if (SameMap(cur, fn)) return;
         await Session.ApplyKeyFunctionAsync(_mouseMapBtn, fn.Type, fn.Param);
+    }
+
+    // Run-macro tab: bind the button to the macro already stored in its own
+    // slot — the exact wire shape the editor's save writes (type 6,
+    // param = button << 8 | loop), just without re-writing the steps.
+    private Task AssignSlotMacroAsync()
+    {
+        int loop = Session.MouseMacros?[_mouseMapBtn]?.Loop ?? MouseMacro.LoopUntilReleased;
+        return OnMouseActionPicked(
+            new MouseKeyFunction(MouseKeyType.Macro, (ushort)((_mouseMapBtn << 8) | (loop & 0xFF))));
     }
 
     private async Task OnMouseLockPicked(int dpi)

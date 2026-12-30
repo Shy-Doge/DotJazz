@@ -361,6 +361,10 @@ public abstract class AjazzMouse : IAsyncDisposable
     /// <summary>
     /// Write one button's remap record (index 0 L, 1 R, 2 M, 3 back, 4 fwd).
     /// The vendor refuses to disable the left button; reproduced here.
+    /// Everything else is free — every button can take any action, even
+    /// leaving the mouse momentarily without a Left Button mapping. That is
+    /// a recoverable state (the studio's "Clear all remaps" and the vendor
+    /// tool both restore it), so we don't second-guess it.
     /// </summary>
     public async Task<bool> SetKeyFunctionAsync(int index, MouseKeyFunction fn, CancellationToken ct = default)
     {
@@ -378,6 +382,21 @@ public abstract class AjazzMouse : IAsyncDisposable
             funcs[index] = fn;
             Settings.KeyFunctions = funcs;
         }
+        return true;
+    }
+
+    /// <summary>
+    /// Restore all five buttons to their factory keys (each button its own
+    /// mouse key). Macro slots keep their recordings — only bindings reset.
+    /// Button 0 goes back first so the mouse regains its Left Button as the
+    /// earliest write lands.
+    /// </summary>
+    public async Task<bool> ClearKeyFunctionsAsync(CancellationToken ct = default)
+    {
+        for (int i = 0; i < 5; i++)
+            if (!await SetKeyFunctionAsync(i,
+                    new MouseKeyFunction(MouseKeyType.MouseKey, 0x0100 << i), ct))
+                return false;
         return true;
     }
 
@@ -405,17 +424,18 @@ public abstract class AjazzMouse : IAsyncDisposable
         return macro with { Loop = loop == 0 ? MouseMacro.LoopUntilReleased : loop };
     }
 
-    /// <summary>
-    /// Write a button's macro and bind the button to it (KeyFunction type 6,
-    /// param = button &lt;&lt; 8 | loop) — one press of the vendor's save flow.
-    /// </summary>
+    /// <summary>Write a button's macro and bind the button to it (KeyFunction
+    /// type 6, param = button &lt;&lt; 8 | loop). The macro is written FIRST:
+    /// binding before the data would leave the button firing a stale or empty
+    /// slot if the flash write fails halfway (one press of the vendor's save
+    /// flow, in the order that fails safe).</summary>
     public async Task<bool> SetMacroAsync(int button, MouseMacro macro, CancellationToken ct = default)
     {
         if (button is < 0 or > 4) throw new ArgumentOutOfRangeException(nameof(button));
-        if (!await SetKeyFunctionAsync(button, new MouseKeyFunction(MouseKeyType.Macro, (button << 8) | (macro.Loop & 0xFF)), ct))
-            return false;
         ushort start = (ushort)(MouseSettings.Off.Macro + button * MouseMacroCodec.SlotSize);
-        return await Proto.WriteFlashAsync(start, MouseMacroCodec.Encode(macro), ct);
+        if (!await Proto.WriteFlashAsync(start, MouseMacroCodec.Encode(macro), ct))
+            return false;
+        return await SetKeyFunctionAsync(button, new MouseKeyFunction(MouseKeyType.Macro, (button << 8) | (macro.Loop & 0xFF)), ct);
     }
 
     /// <summary>Erase a button's macro slot (384 zero bytes) and restore the

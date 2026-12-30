@@ -83,6 +83,11 @@ public abstract class AjazzKeyboard : IAjazzKeyboard
     /// command queue on it, and a burst of unsynchronized frames trips a
     /// watchdog reset (board reboots to factory). Bounded so a sleeping
     /// keyboard can't stall the UI.
+    ///
+    /// A missing echo throws DeviceUnresponsiveException: the echo is the
+    /// only confirmation the dongle took the frame, and swallowing it let
+    /// callers report success while the keyboard (asleep) had applied
+    /// nothing. Cancellation of the caller's token propagates.
     /// </summary>
     protected async Task SendCategoryAsync(byte[] frame, CancellationToken ct = default)
     {
@@ -94,12 +99,19 @@ public abstract class AjazzKeyboard : IAjazzKeyboard
         {
             while (true)
             {
-                await ReadAsync(reply, echo.Token);
+                int n = await ReadAsync(reply, echo.Token);
+                if (n <= 0)
+                    throw new DeviceUnresponsiveException(
+                        $"{Name} did not echo the command (no reply).");
                 if (reply[0] == frame[1] && reply[1] == frame[2] && reply[2] == frame[3])
                     break;
             }
         }
-        catch { /* no echo (keyboard asleep) — command stays unacknowledged */ }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new DeviceUnresponsiveException(
+                $"{Name} did not echo the command within 300 ms (keyboard asleep or dongle gone).");
+        }
     }
 
     public virtual Task SendCategoryRgbAsync(RgbConfig rgb, CancellationToken ct = default)

@@ -2,14 +2,22 @@
 @typeparam TValue
 @* Custom dropdown instead of <select>: the native popup is rendered by the
    OS and can't carry the studio's theme. Outside-click closes via a
-   transparent fixed backdrop (pure Blazor, no JS listener); Escape on the
-   toggle closes it too. The open state is two-way — panels track it for
-   their z-index-raising "menu-open" class. *@
+   transparent fixed backdrop (pure Blazor, no JS listener). Keyboard:
+   listbox pattern with the toggle keeping focus — ArrowDown/Up opens or
+   moves the active option, Home/End jump to the ends, Enter/Space picks
+   the active option, Escape closes (while open the default key actions
+   are prevented, so Enter doesn't also re-toggle the button). The menu is
+   role=listbox and aria-activedescendant names the active option. The open
+   state is two-way — panels track it for their z-index-raising
+   "menu-open" class. *@
 
 <div class="dropdown @(Open ? "open" : "")">
     <button type="button" class="dropdown-toggle"
+            aria-haspopup="listbox" aria-expanded="@Open"
+            aria-activedescendant="@(Open && Active >= 0 ? OptionId(Active) : null)"
             @onclick="() => OpenChanged.InvokeAsync(!Open)"
-            @onkeydown="OnToggleKey">
+            @onkeydown="OnToggleKey"
+            @onkeydown:preventDefault="@Open">
         <span>@ToggleLabel</span>
         <Chevron />
     </button>
@@ -17,15 +25,15 @@
     {
         <div class="dropdown-backdrop" @onclick="() => OpenChanged.InvokeAsync(false)"></div>
         <div class="dropdown-menu" role="listbox">
-            @foreach (var (label, value) in Items)
+            @for (int i = 0; i < Options.Count; i++)
             {
-                var v = value;
-                <div class="dropdown-item @(EqualityComparer<TValue>.Default.Equals(value, Selected) ? "selected" : "")"
-                     role="option"
-                     aria-selected="@(EqualityComparer<TValue>.Default.Equals(value, Selected))"
+                var (label, v) = Options[i];
+                <div class="dropdown-item @(EqualityComparer<TValue>.Default.Equals(v, Selected) ? "selected" : "") @(i == Active ? "highlighted" : "")"
+                     role="option" id="@OptionId(i)"
+                     aria-selected="@(EqualityComparer<TValue>.Default.Equals(v, Selected))"
                      @onclick="() => PickAsync(v)">
                     <span>@label</span>
-                    @if (EqualityComparer<TValue>.Default.Equals(value, Selected))
+                    @if (EqualityComparer<TValue>.Default.Equals(v, Selected))
                     {
                         <Tick />
                     }
@@ -34,4 +42,3 @@
         </div>
     }
 </div>
-

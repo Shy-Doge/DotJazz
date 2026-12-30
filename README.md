@@ -101,14 +101,20 @@ dotnet run --project DotJazz -c Release -- gif /path/to/animation.gif
 ```
 
 **Linux:** HID access needs `rw` on `/dev/hidrawN`. Either run as root or add
-a udev rule:
+a udev rule that grants the active desktop session access:
 
 ```
-# /etc/udev/rules.d/99-ajazz.rules
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="320f", MODE="0666"
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", MODE="0666"
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3554", MODE="0666"   # Attack Shark mice
+# /etc/udev/rules.d/70-dotjazz.rules
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="320f", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="258a", TAG+="uaccess"   # AULA F99 wired
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3554", TAG+="uaccess"   # AULA dongle / Attack Shark mice
 ```
+
+The file must sort **before** `73-seat-late.rules` (where seat handling
+consumes the `uaccess` tag) — that's why it's `70-`, not `99-`. `uaccess`
+grants the logged-in session via a logind ACL; a headless service without a
+seat should keep running as root (or add a `MODE="0666"` variant).
 
 ```bash
 sudo udevadm control --reload-rules && sudo udevadm trigger

@@ -28,9 +28,10 @@
                     @if (isTall)
                     {
                         <div class="key-slot">
-                            <div class="key @key.Class @(Remappable ? "remappable" : "") @(IsRemapped(key) ? "remapped" : "")"
-                                 style="@fx" data-tip="@Tip(key)" data-keycode="@key.HidCode?.ToString("x2")"
-                                 @onclick="() => OnKeyClick.InvokeAsync(key)">
+                            <button type="button" class="key @key.Class @(Remappable ? "remappable" : "") @(IsRemapped(key) ? "remapped" : "")"
+                                    style="@fx" data-tip="@Tip(key)" data-keycode="@key.HidCode?.ToString("x2")"
+                                    aria-label="@Tip(key)" tabindex="@(Remappable ? null : -1)"
+                                    @onclick="() => OnKeyClick.InvokeAsync(key)">
                                 <div class="glow"></div>
                                 <div class="underglow"></div>
                                 <span class="legend">@key.Label</span>
@@ -41,21 +42,22 @@
                                    index.html's flash() destructures. *@
                                 <div class="glow tankb"></div>
                                 <div class="underglow tankb"></div>
-                            </div>
+                            </button>
                         </div>
                     }
                     else
                     {
-                        <div class="key @key.Class @(Remappable ? "remappable" : "") @(IsRemapped(key) ? "remapped" : "")"
-                             style="@fx" data-tip="@Tip(key)" data-keycode="@key.HidCode?.ToString("x2")"
-                             @onclick="() => OnKeyClick.InvokeAsync(key)">
+                        <button type="button" class="key @key.Class @(Remappable ? "remappable" : "") @(IsRemapped(key) ? "remapped" : "")"
+                                style="@fx" data-tip="@Tip(key)" data-keycode="@key.HidCode?.ToString("x2")"
+                                aria-label="@Tip(key)" tabindex="@(Remappable ? null : -1)"
+                                @onclick="() => OnKeyClick.InvokeAsync(key)">
                             <div class="glow"></div>
                             <div class="underglow"></div>
                             <span class="legend">@key.Label</span>
                             <div class="halo"></div>
                             <div class="glow tankb"></div>
                             <div class="underglow tankb"></div>
-                        </div>
+                        </button>
                     }
                 }
             }

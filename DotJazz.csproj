@@ -6,6 +6,7 @@
 
     <ItemGroup>
         <Compile Remove="DotJazz.Core/**/*.cs" />
+        <Compile Remove="DotJazz.Core.Tests/**/*.cs" />
         <Compile Remove="DotJazz.HidSharp/**/*.cs" />
         <Compile Remove="DotJazz.WebHid/**/*.cs" />
         <Compile Remove="DotJazz.Blazor/**/*.cs" />

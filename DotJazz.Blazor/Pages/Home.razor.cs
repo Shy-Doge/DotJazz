@@ -262,10 +262,14 @@ public partial class Home
             Session.SyncRgbFromDraft();
             await Session.ApplyRgbAsync();
             // The keyboard forgets remaps on power cycle — re-push whatever
-            // the browser had saved so the board matches the preview.
-            if (Session.KeyRemaps.Count > 0 || Session.KeyMacroBinds.Count > 0)
-                await Session.PushRemapsAsync();
-            if (Session.KeyboardMacros.Any(m => m is not null))
+            // the browser had saved so the board matches the preview. Push
+            // unconditionally: an imported settings set can have REMOVED all
+            // remaps/macros, and the board's stale entries must go then too
+            // (PushRemapsOnConnectAsync restores keys that fell out of the
+            // tables by name, for the per-key radio/SinoWealth protocols).
+            if (Session.Keyboard.Features.HasFlag(KeyboardFeatures.KeyRemap))
+                await Session.PushRemapsOnConnectAsync();
+            if (Session.Keyboard.Features.HasFlag(KeyboardFeatures.Macros))
                 await Session.PushMacrosAsync();
         }
 

@@ -5,15 +5,25 @@ namespace DotJazz.Core.Utils;
 /// need to talk to our devices — one hidraw line per vendor id, generated
 /// from what the registries actually hold, so adding a keyboard class needs
 /// no hand-edited vendor list anywhere.
+///
+/// The grant is TAG+="uaccess" (logind puts an ACL on the node for the
+/// active local session) rather than MODE="0666": the latter opens the
+/// device to every user and every daemon on the machine. Save the rule as
+/// 70-dotjazz.rules — udev processes rules files in name order and
+/// 73-seat-late.rules is where seat handling consumes the tag, so a file
+/// named later (99-…) would apply its tags too late to take effect.
 /// </summary>
 public static class UdevRules
 {
+    /// <summary>The file name the rule is meant for (sorts before 73-seat-late.rules).</summary>
+    public const string FileName = "70-dotjazz.rules";
+
     public static IEnumerable<ushort> SupportedVendorIds() =>
         KeyboardRegistry.VendorIds().Concat(MouseRegistry.VendorIds()).Distinct().Order();
 
     public static string Text() => string.Join(
         '\n', SupportedVendorIds().Select(v =>
-            "SUBSYSTEM==\"hidraw\", ATTRS{idVendor}==\"" + v.ToString("x4") + "\", MODE=\"0666\""));
+            "SUBSYSTEM==\"hidraw\", ATTRS{idVendor}==\"" + v.ToString("x4") + "\", TAG+=\"uaccess\""));
 
     /// <summary>
     /// Drift guard for the one copy that cannot be generated: the pre-paint

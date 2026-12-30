@@ -195,6 +195,10 @@
                                         OnClick="() => OnMouseButtonClicked(btn)" />
                             }
                         </div>
+                        @if (Enumerable.Range(0, MapButtonNames.Length).Any(b => !IsDefaultMap(b, CurrentMap(b))))
+                        {
+                            <button class="btn" style="margin-top:10px" @onclick="ClearAllMouseMapsAsync">Clear all remaps</button>
+                        }
                         <div class="hint">Mappings live on the mouse — they follow it between computers. Key-combination remaps are still on our roadmap; macro recordings live in the panel below.</div>
                     </Section>
                     <hr class="div" />
@@ -202,7 +206,8 @@
                     @* One macro slot rides with each assignable button (flash
                        768 + 384·button). The panel reads them on expand and the
                        editor records/edits in place; saving also binds the
-                       button, so there is no separate assign step. *@
+                       button. The Remap Button modal's Run-macro tab can bind
+                       an already-stored slot without the editor. *@
                     <Section Title="Macros" Open="@Sections.IsOpen("mmacro")" OnToggle="OnMacrosToggled">
                         @if (Session.MouseMacros is null)
                         {
@@ -297,7 +302,36 @@
             }
         </div>
 
-        @if (!_mouseMapLockSub)
+        @* Same two-tab picker as the keyboard's Remap Key modal. *@
+        <Segmented Items="RemapTabs" @bind-Selected="_mouseMapMacroTab" Style="margin-bottom:10px" />
+
+        @if (_mouseMapMacroTab)
+        {
+            <div class="function-list">
+                @{
+                    var stored = Session.MouseMacros is { } sm && _mouseMapBtn < sm.Count ? sm[_mouseMapBtn] : null;
+                }
+                @if (Session.MouseMacros is null)
+                {
+                    <div class="empty">Reading this button's macro slot from the mouse…</div>
+                }
+                else
+                {
+                    @if (stored is { IsEmpty: false })
+                    {
+                        <ListRow Label="@($"Run {(stored.Name.Length > 0 ? stored.Name : "stored macro")}")"
+                                 Code="@($"{stored.Steps.Length} steps")" Selected="@(cur.Type == MouseKeyType.Macro)"
+                                 OnClick="AssignSlotMacroAsync" />
+                    }
+                    <ListRow Label="@(stored is { IsEmpty: false } ? "Record a new macro…" : "Record a macro…")"
+                             Code="editor" OnClick="() => OpenMacroEditorAsync(_mouseMapBtn)" />
+                }
+            </div>
+            <div class="hint">Every button owns one macro slot. The editor records the steps and binds
+                this button on save; the stored row binds it without re-writing anything. Loop mode
+                lives in the editor's Repeat control.</div>
+        }
+        else if (!_mouseMapLockSub)
         {
             <input class="search-input" placeholder="Search actions…" @bind="_mouseMapSearch" @bind:event="oninput" />
 

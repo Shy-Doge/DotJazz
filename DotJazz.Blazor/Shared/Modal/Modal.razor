@@ -1,14 +1,24 @@
 @namespace DotJazz.Blazor.Shared
+@implements IAsyncDisposable
 @* Modal chrome: click-outside closes, the panel swallows its own clicks,
-   the header carries the title and the ✕. Content goes in ChildContent. *@
+   the header carries the title and the ✕. Content goes in ChildContent.
+
+   Dialog semantics: role=dialog + aria-modal + labelled heading, Escape
+   closes (the panel receives focus on open, so the keydown lands inside
+   the dialog), and DotJazzA11y.trapFocus keeps Tab/Shift+Tab cycling
+   through the dialog's own controls instead of escaping to the page
+   behind the overlay. *@
 
 <div class="modal-overlay" @onclick="OnClose">
-    <div class="modal @(Wide ? "modal-wide" : "")" @onclick:stopPropagation="true">
+    <div class="modal @(Wide ? "modal-wide" : "")"
+         role="dialog" aria-modal="true" aria-labelledby="@TitleId"
+         tabindex="-1" @ref="_panel"
+         @onclick:stopPropagation="true"
+         @onkeydown="OnPanelKeyDown">
         <div class="modal-header">
-            <h2>@Title</h2>
-            <button class="modal-close" @onclick="OnClose">✕</button>
+            <h2 id="@TitleId">@Title</h2>
+            <button class="modal-close" @onclick="OnClose" aria-label="Close">✕</button>
         </div>
         @ChildContent
     </div>
 </div>
-

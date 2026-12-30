@@ -29,7 +29,7 @@ public sealed class MouseTask : IAsyncDisposable
     private readonly System.Threading.Channels.Channel<bool> _events =
         System.Threading.Channels.Channel.CreateUnbounded<bool>();
 
-    private volatile bool _disposed;
+    private TaskEventSources? _eventSources;
 
     public MouseTask(AppConfig config, IDeviceEnumerator enumerator, ILogger log)
     {
@@ -43,8 +43,13 @@ public sealed class MouseTask : IAsyncDisposable
         if (_config.Hacks.DelaySecs > 0)
             await Task.Delay(TimeSpan.FromSeconds(_config.Hacks.DelaySecs), ct);
 
-        StartConfigWatcher();
-        StartUsbPoller();
+        _eventSources = new TaskEventSources("mouse-poller",
+            () =>
+            {
+                _log.LogInformation("config.toml changed, updating mice");
+                _events.Writer.TryWrite(true);
+            },
+            () => _events.Writer.TryWrite(false));
 
         var reader = _events.Reader;
         while (await reader.WaitToReadAsync(ct))
@@ -305,49 +310,9 @@ public sealed class MouseTask : IAsyncDisposable
         return a.Light == b.Light;
     }
 
-    private void StartConfigWatcher()
-    {
-        var watcher = new FileSystemWatcher(".", "config.toml")
-        {
-            NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size,
-            EnableRaisingEvents = true,
-        };
-
-        System.Threading.Timer? debounce = null;
-        FileSystemEventHandler OnFile = (_, _) =>
-        {
-            debounce?.Dispose();
-            debounce = new System.Threading.Timer(_ =>
-            {
-                _log.LogInformation("config.toml changed, updating mice");
-                _events.Writer.TryWrite(true);
-            }, null, 50, Timeout.Infinite);
-        };
-        watcher.Changed += OnFile;
-        watcher.Created += OnFile;   // sed -i style: replace-by-rename
-        watcher.Renamed += (_, _) => OnFile(null!, default!);
-    }
-
-    private void StartUsbPoller()
-    {
-        var thread = new Thread(() =>
-        {
-            while (!_disposed)
-            {
-                _events.Writer.TryWrite(false);
-                Thread.Sleep(1000);
-            }
-        })
-        {
-            IsBackground = true,
-            Name = "mouse-poller",
-        };
-        thread.Start();
-    }
-
     public async ValueTask DisposeAsync()
     {
-        _disposed = true;
+        _eventSources?.Dispose();
         _events.Writer.TryComplete();
         foreach (var (_, entry) in _openDevices)
             await entry.Mouse.DisposeAsync();

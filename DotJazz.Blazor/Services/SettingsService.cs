@@ -63,7 +63,7 @@ public sealed class SettingsService
         try
         {
             var json = await _js.InvokeAsync<string?>("localStorage.getItem", Key);
-            return json is null ? null : JsonSerializer.Deserialize<Snapshot>(json);
+            return json is null ? null : FromJson(json);
         }
         catch
         {
@@ -92,10 +92,33 @@ public sealed class SettingsService
     public static string ToJson(Snapshot snapshot) =>
         JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true });
 
-    /// <summary>Parse an imported file; null when it isn't a settings blob.</summary>
+    /// <summary>
+    /// Parse an imported file (or a stored blob); null when it isn't a
+    /// settings blob. Everything is normalized before it escapes: an explicit
+    /// JSON null overrides the property defaults (collections become null,
+    /// macro entries can arrive with null Name/Steps), and the consumers —
+    /// ApplySnapshot, every remap/macro push — iterate those without
+    /// re-checking, so a malformed file would otherwise throw partway through
+    /// with the UI state already half-replaced.
+    /// </summary>
     public static Snapshot? FromJson(string json)
     {
-        try { return JsonSerializer.Deserialize<Snapshot>(json); }
+        Snapshot? s;
+        try { s = JsonSerializer.Deserialize<Snapshot>(json); }
         catch { return null; }
+        if (s is null) return null;
+
+        s.Remaps ??= new();
+        s.Macros ??= new();
+        s.MacroBinds ??= new();
+        s.Collapsed ??= new();
+        for (int i = 0; i < s.Macros.Count; i++)
+            if (s.Macros[i] is { } m)
+                s.Macros[i] = m with
+                {
+                    Name = m.Name ?? "",
+                    Steps = m.Steps ?? Array.Empty<KeyboardMacroStep>(),
+                };
+        return s;
     }
 }
