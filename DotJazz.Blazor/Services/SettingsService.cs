@@ -37,6 +37,14 @@ public sealed class SettingsService
         /// <summary>key_index -> macro trigger; see MacroBinds.</summary>
         public Dictionary<int, MacroBindDto> MacroBinds { get; set; } = new();
 
+        /// <summary>"vid:pid" -> the key indices the studio last pushed to that
+        /// keyboard's remap table. Survives a page reload so the next connect
+        /// can name the keys that dropped out of the tables and restore them
+        /// on the board (radio/Sino update per key; they keep old mappings
+        /// until told otherwise). Safe to lose — the cost is one stale key,
+        /// and Clear all remaps recovers.</summary>
+        public Dictionary<string, List<int>> DeviceRemapKeys { get; set; } = new();
+
         public sealed class MacroBindDto
         {
             public int Slot { get; set; }
@@ -112,6 +120,9 @@ public sealed class SettingsService
         s.Macros ??= new();
         s.MacroBinds ??= new();
         s.Collapsed ??= new();
+        s.DeviceRemapKeys ??= new();
+        foreach (var (k, v) in s.DeviceRemapKeys.ToList())
+            if (v is null) s.DeviceRemapKeys[k] = new();
         for (int i = 0; i < s.Macros.Count; i++)
             if (s.Macros[i] is { } m)
                 s.Macros[i] = m with

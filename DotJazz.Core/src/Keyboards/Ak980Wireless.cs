@@ -116,6 +116,14 @@ public sealed class Ak980Wireless : AjazzKeyboard
             for (int i = 0; i < buf.Length && i < 65; i++)
                 if (i != 32) sum += buf[i];
             buf[32] = sum;
+            // The transaction interface is a 33-byte (ID + 32 data) pipe:
+            // send EXACTLY the frame. Native HID happened to split the
+            // oversized 65-byte buffer into this frame plus an inert zero
+            // one, and the WebHID layer used to silently trim — both worked
+            // by accident. WebHID now refuses oversized writes instead
+            // (see webhid.js), so the trim belongs here where the frame
+            // layout is known.
+            if (buf.Length > 33) buf = buf[..33];
         }
         await target.WriteAsync(buf, ct);
     }

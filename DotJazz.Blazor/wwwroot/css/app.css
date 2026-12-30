@@ -1618,3 +1618,20 @@ html.light .m-well{ fill:#e3e5e8; }
 .m-hit{ fill:rgba(255,255,255,0); cursor:pointer; transition:fill .12s ease; }
 .m-hit:hover{ fill:rgba(255,255,255,.09); }
 html.light .m-hit:hover{ fill:rgba(20,24,30,.07); }
+
+/* Stale-build banner (BuildWatchService): fixed bottom toast so it works
+   over any panel scroll, styled like the compat banner's alert palette. */
+.stale-build-banner{
+  position:fixed; left:50%; bottom:18px; transform:translateX(-50%);
+  z-index:1200; display:flex; align-items:center; gap:14px;
+  max-width:min(560px, calc(100vw - 32px));
+  padding:10px 14px; border-radius:8px;
+  font-size:11.5px; line-height:1.55; color:var(--ink-1);
+  background:linear-gradient(180deg, rgba(225,6,0,.16), rgba(225,6,0,.07));
+  border:1px solid rgba(225,6,0,.5);
+  box-shadow:0 6px 24px rgba(0,0,0,.45);
+  backdrop-filter:blur(6px);
+}
+.stale-build-banner strong{ color:#ff8577; font-weight:600; }
+html.light .stale-build-banner strong{ color:#b3261a; }
+.stale-build-banner > span{ flex:1; min-width:0; }

@@ -19,7 +19,7 @@ function wrapDevice(device, ordinal = 0) {
     // write teaches us the real limit (see sendReport/probeMaxOutput).
     let maxPayload = 0;
 
-    device.addEventListener('inputreport', (event) => {
+    const onInputReport = (event) => {
         // Native HID reads include the report ID as byte 0; WebHID hands the
         // payload to event.data and the ID to event.reportId separately.
         // Re-add the ID (when the device uses one) so Core sees the same
@@ -39,7 +39,8 @@ function wrapDevice(device, ordinal = 0) {
         }
         if (resolvers.length) resolvers.forEach(r => r(report));
         else if (reportQueue.length < 64) reportQueue.push(report);
-    });
+    };
+    device.addEventListener('inputreport', onInputReport);
 
     return {
         describe() {
@@ -82,17 +83,13 @@ function wrapDevice(device, ordinal = 0) {
             try {
                 await device.sendReport(reportId, new Uint8Array(data));
             } catch (e) {
-                // Device rejects payloads larger than its OUT report (the
-                // AK980 2.4G vendor interface speaks 33-byte frames while
-                // Core builds 65-byte ones). Nothing went on the wire, so
-                // retrying trimmed is safe — and remembering the limit
-                // keeps every later write on this stream quiet.
-                if (e.name === 'NotAllowedError' && data.length > 32) {
-                    await device.sendReport(reportId, new Uint8Array(data).subarray(0, 32));
-                    maxPayload = 32;
-                    return;
-                }
-                console.error(`[webhid] sendReport(id=${reportId}) FAILED:`, e);
+                // An oversized write reaching this point is a BUG, not
+                // something to paper over: silently trimming (as this used
+                // to) drops bytes that every later ACK then blames on the
+                // device. The one caller with a smaller pipe — the AK980
+                // 2.4G vendor interface — trims its frames itself in
+                // Ak980Wireless.WriteAsync.
+                console.error(`[webhid] sendReport(id=${reportId}, ${data.length} bytes) FAILED:`, e);
                 throw e;
             }
         },
@@ -186,6 +183,12 @@ function wrapDevice(device, ordinal = 0) {
         },
 
         async close() {
+            // Unhook the input listener (every reconnect wrapped the device
+            // again and the old listener piled up, queueing reports nobody
+            // would ever read) and drop anything still buffered.
+            device.removeEventListener('inputreport', onInputReport);
+            pendingResolvers.splice(0).forEach(r => r(null));
+            reportQueue.length = 0;
             if (device.opened) await device.close();
         },
     };

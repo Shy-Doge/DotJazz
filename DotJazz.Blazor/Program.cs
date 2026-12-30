@@ -18,5 +18,6 @@ builder.Services.AddScoped<WebHidDeviceEnumerator>();
 builder.Services.AddScoped<StudioSession>();
 builder.Services.AddScoped<SettingsService>();
 builder.Services.AddScoped<SectionState>();
+builder.Services.AddScoped<BuildWatchService>();
 
 await builder.Build().RunAsync();

@@ -446,8 +446,7 @@ public abstract class AjazzMouse : IAsyncDisposable
         ushort start = (ushort)(MouseSettings.Off.Macro + button * MouseMacroCodec.SlotSize);
         if (!await Proto.WriteFlashAsync(start, new byte[MouseMacroCodec.SlotSize], ct))
             return false;
-        await SetKeyFunctionAsync(button, new MouseKeyFunction(MouseKeyType.MouseKey, 0x0100 << button), ct);
-        return true;
+        return await SetKeyFunctionAsync(button, new MouseKeyFunction(MouseKeyType.MouseKey, 0x0100 << button), ct);
     }
 
     // ── Live commands (not flash-backed) ──────────────────────────────────

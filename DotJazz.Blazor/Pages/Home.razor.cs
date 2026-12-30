@@ -36,12 +36,14 @@ public partial class Home
     protected override void OnInitialized()
     {
         Session.Changed += OnSessionChanged;
+        Session.DeviceRemapStateDirty += ScheduleSave;   // pushed-key map persists too
         Sections.Changed += ScheduleSave;   // collapse state persists with the settings
     }
 
     public void Dispose()
     {
         Session.Changed -= OnSessionChanged;
+        Session.DeviceRemapStateDirty -= ScheduleSave;
         Sections.Changed -= ScheduleSave;
         _saveDebounce?.Cancel();
     }
@@ -112,6 +114,7 @@ public partial class Home
                 Session.KeyMacroBinds[idx] = (b.Slot, (MacroPlay)b.Play, Math.Clamp(b.Count, 1, 255));
         Sections.Replace(s.Collapsed);
         _light = s.Theme == "light";
+        Session.RestoreDeviceRemapKeys(s.DeviceRemapKeys);
     }
 
     private void ScheduleSave()
@@ -149,6 +152,7 @@ public partial class Home
             { Slot = kv.Value.Slot, Play = (int)kv.Value.Play, Count = kv.Value.Count }),
         Collapsed = Sections.Collapsed,
         Theme = _light ? "light" : "dark",
+        DeviceRemapKeys = Session.CaptureDeviceRemapKeys(),
     };
 
     // ---- Settings modal ----

@@ -79,6 +79,36 @@ public sealed partial class StudioSession : IAsyncDisposable
     /// set) takes them off the board instead of leaving stale mappings.</summary>
     private readonly HashSet<int> _deviceRemapKeys = new();
 
+    /// <summary>"vid:pid" -> the above, kept per keyboard and persisted
+    /// through SettingsService — a page reload used to wipe it, leaving a
+    /// re-connect with no memory of which keys the board still held.</summary>
+    private readonly Dictionary<string, List<int>> _storedDeviceRemapKeys = new();
+
+    /// <summary>Raised when the pushed-key map changes, so the host can
+    /// persist it alongside the rest of the settings.</summary>
+    public event Action? DeviceRemapStateDirty;
+
+    private static string DeviceKey(AjazzKeyboard kb) => $"{kb.VendorId:X4}:{kb.ProductId:X4}";
+
+    /// <summary>Seed the persisted per-device map from a settings snapshot
+    /// (startup restore or import).</summary>
+    public void RestoreDeviceRemapKeys(Dictionary<string, List<int>> stored)
+    {
+        _storedDeviceRemapKeys.Clear();
+        foreach (var (k, v) in stored)
+            _storedDeviceRemapKeys[k] = v;
+    }
+
+    /// <summary>The persisted map including the live device's current one —
+    /// for BuildSnapshot.</summary>
+    public Dictionary<string, List<int>> CaptureDeviceRemapKeys()
+    {
+        var map = new Dictionary<string, List<int>>(_storedDeviceRemapKeys);
+        if (Keyboard is not null)
+            map[DeviceKey(Keyboard)] = [.. _deviceRemapKeys.OrderBy(k => k)];
+        return map;
+    }
+
     public string? LastError { get; private set; }
 
     /// <summary>0-1 while a GIF upload is in flight; null when idle.</summary>
@@ -86,6 +116,11 @@ public sealed partial class StudioSession : IAsyncDisposable
 
     /// <summary>"Converting…" / "Transferring…" while an upload runs, else null.</summary>
     public string? GifUploadPhase { get; private set; }
+
+    /// <summary>Non-fatal notice from the last upload (e.g. the GIF was
+    /// trimmed to the screen's frame limit) — the console alone meant nobody
+    /// ever saw it. Cleared when the next upload starts.</summary>
+    public string? GifUploadNotice { get; private set; }
 
     // ── Mouse state (populated while Mouse is set) ────────────────────────
 

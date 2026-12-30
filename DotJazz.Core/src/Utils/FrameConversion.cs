@@ -43,9 +43,14 @@ public class FrameConversion
     /// updates, and react to cancellation each step.
     /// </summary>
     public static async Task<List<(byte[] Pixels, int DelayMs)>> ConvertToFramesAsync(
-        Stream imageStream, ScreenInfo screen, IProgress<double>? progress = null, CancellationToken ct = default)
+        Stream imageStream, ScreenInfo screen, IProgress<double>? progress = null,
+        CancellationToken ct = default, Action<int>? onTrimmed = null)
     {
         using var image = Image.Load<Rgba32>(imageStream);
+        // PrepareFrames trims silently; the UI wants to say so (the caller
+        // can't recount the source afterwards).
+        if (image.Frames.Count > screen.MaxGifFrames)
+            onTrimmed?.Invoke(image.Frames.Count);
         var frames = new List<(byte[] Pixels, int DelayMs)>();
         foreach (var prepared in PrepareFrames(image, screen))
         {

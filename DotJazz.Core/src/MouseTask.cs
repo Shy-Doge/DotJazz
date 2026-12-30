@@ -22,7 +22,11 @@ public sealed class MouseTask : IAsyncDisposable
     private sealed record DeviceEntry(
         AjazzMouse Mouse,
         MouseId Id,
-        MouseSettings? LastApplied);
+        MouseSettings? LastApplied,
+        DateTime? Backoff = null);
+
+    /// <summary>See KeyboardTask.BackoffSeconds — same 1 s tick, same storm.</summary>
+    private const int BackoffSeconds = 30;
 
     private readonly Dictionary<string, DeviceEntry> _openDevices = [];
 
@@ -70,13 +74,17 @@ public sealed class MouseTask : IAsyncDisposable
                     }
                 }
 
-                await RefreshDevicesAsync(ct);
+                await RefreshDevicesAsync(reloadConfig, ct);
             }
         }
     }
 
-    private async Task RefreshDevicesAsync(CancellationToken ct)
+    private async Task RefreshDevicesAsync(bool configChanged, CancellationToken ct)
     {
+        if (configChanged)
+            foreach (var (path, entry) in _openDevices)
+                _openDevices[path] = entry with { Backoff = null };
+
         var hidDevices = (await _enumerator.GetDevicesAsync(ct)).ToList();
         var foundPaths = new HashSet<string>();
 
@@ -194,6 +202,7 @@ public sealed class MouseTask : IAsyncDisposable
     {
         foreach (var (path, entry) in _openDevices)
         {
+            if (entry.Backoff.HasValue && DateTime.UtcNow < entry.Backoff) continue;
             if (!_config.Mice.TryGetValue(entry.Id.Value, out var cfg))
             {
                 _log.LogWarning("No config entry for mouse id {Id} ({Name})", entry.Id.Value, entry.Mouse.Name);
@@ -231,7 +240,9 @@ public sealed class MouseTask : IAsyncDisposable
             }
             catch (Exception ex)
             {
-                _log.LogError("Failed to apply mouse config on {Path}: {Error}", path, ex.Message);
+                _openDevices[path] = entry with { Backoff = DateTime.UtcNow.AddSeconds(BackoffSeconds) };
+                _log.LogWarning("Failed to apply mouse config on {Path} (retrying in {Sec}s): {Error}",
+                    path, BackoffSeconds, ex.Message);
             }
         }
     }

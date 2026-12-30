@@ -5,7 +5,29 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>DotJazz.Blazor</RootNamespace>
+
+    <!-- dotnet.js embeds the boot manifest (which hashed assemblies to load).
+         The SDK caches compressed variants in obj/compressed keyed by name,
+         and on incremental builds a stale dotnet.js.gz keeps being served
+         while the plain dotnet.js is fresh — browsers then boot against
+         assemblies from the PREVIOUS build (404/SRI chaos). Serving dotnet.js
+         uncompressed removes the second copy that can disagree; it is small,
+         and everything big (dotnet.native.js, assemblies) stays compressed. -->
+    <CompressionExcludePatterns>$(CompressionExcludePatterns);**/dotnet.js</CompressionExcludePatterns>
+
+    <!-- Per-build stamp: BuildWatchService polls version.txt and offers a
+         reload when the server's stamp differs from the one this page booted
+         with (stale dev-server tab, old Pages deploy still open). -->
+    <AppVersionStamp>$([System.DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))</AppVersionStamp>
   </PropertyGroup>
+
+  <Target Name="StampBuildVersion" BeforeTargets="BeforeBuild">
+    <WriteLinesToFile File="$(MSBuildProjectDirectory)/wwwroot/version.txt"
+                      Lines="$(AppVersionStamp)" Overwrite="true" WriteOnlyWhenDifferent="false" />
+    <ItemGroup>
+      <FileWrites Include="$(MSBuildProjectDirectory)/wwwroot/version.txt" />
+    </ItemGroup>
+  </Target>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.0" />

@@ -29,6 +29,13 @@
         <div class="hint">@(kb.Features.HasFlag(KeyboardFeatures.GifUpload)
             ? $"{kb.Screen!.Width}×{kb.Screen.Height}, up to {kb.Screen.MaxGifFrames} frames · "
             : "")Sync Clock sends your computer's time.</div>
+        @* Trimming used to be console-only; the upload modal closes on
+           success, so the panel keeps the notice until the next upload. *@
+        @if (kb.Features.HasFlag(KeyboardFeatures.GifUpload) &&
+             Session.GifUploadNotice is { } notice && Session.GifUploadProgress is null)
+        {
+            <div class="hint" role="status" style="margin-top:8px">@notice</div>
+        }
     </Section>
 }
 
@@ -68,6 +75,10 @@
                 @if (Session.GifUploadPhase == "Converting…")
                 {
                     <div class="hint" style="margin-top:8px">Decoding and resizing every frame — big animations can take a few seconds. Not stuck!</div>
+                }
+                @if (Session.GifUploadNotice is { } n)
+                {
+                    <div class="hint" role="status" style="margin-top:8px">@n</div>
                 }
             }
         }

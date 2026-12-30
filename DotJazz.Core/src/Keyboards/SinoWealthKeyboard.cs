@@ -38,22 +38,32 @@ public abstract class SinoWealthKeyboard : AjazzKeyboard
     // ── Model identity ─────────────────────────────────────────────────────
     private bool _modelChecked;
 
-    /// <summary>Read the model bytes (warn once on mismatch). Wired: 0x82
+    /// <summary>Read the model bytes before the first write. Wired: 0x82
     /// arg 1; radio: 0x05. The 6-byte answer is the KB.ini Psd (fw bytes +
-    /// the two model id bytes).</summary>
+    /// the two model id bytes).
+    ///
+    /// A MISMATCH REFUSES WRITES: several AULA models share one VID:PID and
+    /// differ only here, so writing F99 blocks to an F87 that answered with
+    /// its own Psd could corrupt settings the block layouts disagree on.
+    /// Only success is cached — a failed or inconclusive check runs again
+    /// before the next write attempt. A check that merely could not talk to
+    /// the board (timeout) still proceeds: the board answered nothing that
+    /// contradicts us, and the per-write replies catch a deaf device.</summary>
     protected async Task CheckModelAsync(CancellationToken ct)
     {
         if (_modelChecked) return;
-        _modelChecked = true;
         try
         {
             var psd = await ReadModelAsync(ct);
             if (psd.Length < 6 || !psd.AsSpan(0, 6).SequenceEqual(ExpectedPsd))
-                Console.WriteLine(
-                    $"[{GetType().Name}] Model check: device answered " +
-                    $"{Convert.ToHexString(psd)} but this model expects {Convert.ToHexString(ExpectedPsd)} — " +
-                    $"is this really a {Name}? Writing anyway (several AULA models share these USB ids).");
+                throw new InvalidOperationException(
+                    $"Model check: the device answered {Convert.ToHexString(psd)} " +
+                    $"but {Name} expects {Convert.ToHexString(ExpectedPsd)} — refusing to write " +
+                    "(this USB id is shared by several AULA models; add the real Psd " +
+                    "to the registry if this board is a new variant).");
+            _modelChecked = true;
         }
+        catch (InvalidOperationException) { throw; }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Console.WriteLine($"[{GetType().Name}] Model check failed ({ex.Message}) — proceeding anyway.");

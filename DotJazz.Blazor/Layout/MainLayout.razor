@@ -1,3 +1,32 @@
 @inherits LayoutComponentBase
+@implements IDisposable
+@inject BuildWatchService Watch
+@inject IJSRuntime JS
 
 @Body
+
+@* The app boots once and never refetches anything else — without this a tab
+   left open across a rebuild (or an old Pages deploy) keeps running stale
+   code silently. The button is deliberate: never auto-reload mid-upload. *@
+@if (Watch.NewBuildAvailable)
+{
+    <div class="stale-build-banner" role="alert">
+        <span><strong>New build available.</strong> This tab is running an older version of the studio.</span>
+        <button class="btn btn-primary" @onclick="ReloadAsync">Reload</button>
+    </div>
+}
+
+@code {
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        Watch.Changed += OnChanged;
+        await Watch.StartAsync();
+    }
+
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+
+    private async Task ReloadAsync() => await JS.InvokeVoidAsync("location.reload");
+
+    public void Dispose() => Watch.Changed -= OnChanged;
+}

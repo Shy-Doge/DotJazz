@@ -256,6 +256,9 @@ public sealed class KeyboardCommands
             progress?.Report((p + 1) / (double)chunkCount);
         }
 
+        // The chunk loop exits early on cancel — do not SAVE a half-written
+        // image then (the old code did, committing garbage frames).
+        ct.ThrowIfCancellationRequested();
         await proto.SaveAsync(ct);
         // No Finish — do NOT send 04 F0, breaks persistence
     }

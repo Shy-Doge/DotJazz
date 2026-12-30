@@ -153,8 +153,11 @@ internal sealed class SinoRadioProtocol
 
     /// <summary>
     /// Request a block (empty-body frame) and reassemble the reply by
-    /// packet index. Missing tail bytes stay zero — the firmware leaves
-    /// the unused end and (over the radio) the 5A A5 trailer out.
+    /// packet index. Within the LAST packet the unused tail bytes stay
+    /// zero (the firmware leaves them and — over the radio — the 5A A5
+    /// trailer out), but a block with a MISSING PACKET throws: the holes
+    /// would be zero bytes the caller writes straight back to the device,
+    /// silently disabling whatever lived there.
     /// </summary>
     public async Task<byte[]> ReadBlockAsync(byte readCmd, int arg, int size, CancellationToken ct = default)
     {
@@ -165,6 +168,7 @@ internal sealed class SinoRadioProtocol
         var seen = new List<bool>();
         int count = -1;
         int received = 0;
+        int expected = (size + DataPerPacket - 1) / DataPerPacket;
 
         var sw = System.Diagnostics.Stopwatch.StartNew();
         while (sw.ElapsedMilliseconds < ReadBudgetMs && !ct.IsCancellationRequested)
@@ -180,8 +184,16 @@ internal sealed class SinoRadioProtocol
 
             if (count < 0)
             {
-                count = Math.Min(buf[2] & 0x7F, (size + DataPerPacket - 1) / DataPerPacket);
-                if (count < 1) count = 1;
+                int declared = buf[2] & 0x7F;
+                if (declared < 1)
+                    throw new IOException(
+                        $"SinoRadio read {readCmd:X2}: device declared {declared} packets");
+                // The count is the BOARD's block size, which may exceed what
+                // we asked for (and per the transport docs may also come in
+                // smaller, with the unused tail left out) — packets past the
+                // requested size are not ours to wait for, but every packet
+                // the board says it WILL send must actually arrive.
+                count = Math.Min(declared, expected);
                 seen.AddRange(new bool[count]);
             }
             int idx = buf[3];
@@ -197,6 +209,10 @@ internal sealed class SinoRadioProtocol
         if (received == 0)
             throw new TimeoutException(
                 $"SinoRadio read {readCmd:X2}: no reply (keyboard asleep or out of range)");
+        if (received < count)
+            throw new IOException(
+                $"SinoRadio read {readCmd:X2}: got {received}/{count} packets " +
+                $"within {ReadBudgetMs} ms — refusing an incomplete block");
         return data;
     }
 

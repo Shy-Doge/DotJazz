@@ -100,3 +100,4 @@ docker-compose.override.yml
 
 # Personal configuration (copy config.example.toml and edit)
 config.toml
+DotJazz.Blazor/wwwroot/version.txt

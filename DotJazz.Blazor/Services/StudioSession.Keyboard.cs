@@ -155,6 +155,8 @@ public sealed partial class StudioSession
             _deviceRemapKeys.Clear();
             _deviceRemapKeys.UnionWith(KeyRemaps.Keys);
             _deviceRemapKeys.UnionWith(KeyMacroBinds.Keys);
+            _storedDeviceRemapKeys[DeviceKey(Keyboard)] = [.. _deviceRemapKeys.OrderBy(k => k)];
+            DeviceRemapStateDirty?.Invoke();
             NotifyChanged();
             return true;
         }
@@ -172,6 +174,13 @@ public sealed partial class StudioSession
     public async Task PushRemapsOnConnectAsync()
     {
         if (Keyboard is null || !Keyboard.Features.HasFlag(KeyboardFeatures.KeyRemap)) return;
+        // A page reload wipes _deviceRemapKeys; the persisted per-device map
+        // is the only record of what the board was holding before the reload.
+        if (_storedDeviceRemapKeys.TryGetValue(DeviceKey(Keyboard), out var stored))
+        {
+            _deviceRemapKeys.Clear();
+            _deviceRemapKeys.UnionWith(stored);
+        }
         var current = KeyRemaps.Keys.Concat(KeyMacroBinds.Keys).ToHashSet();
         var cleared = _deviceRemapKeys
             .Where(k => !current.Contains(k))
@@ -298,6 +307,7 @@ public sealed partial class StudioSession
 
         GifUploadProgress = 0;
         GifUploadPhase = "Converting…";
+        GifUploadNotice = null;
         NotifyChanged();
 
         try
@@ -318,7 +328,10 @@ public sealed partial class StudioSession
                 GifUploadProgress = p * 0.3;
                 NotifyChanged();
             });
-            var frames = await FrameConversion.ConvertToFramesAsync(buffer, screen, convProgress, ct);
+            var frames = await FrameConversion.ConvertToFramesAsync(buffer, screen, convProgress, ct,
+                srcFrames => GifUploadNotice =
+                    $"This file has {srcFrames} frames — the screen holds {screen.MaxGifFrames}, so it was trimmed.");
+            NotifyChanged();
 
             GifUploadPhase = "Transferring…";
             GifUploadProgress = 0.3;

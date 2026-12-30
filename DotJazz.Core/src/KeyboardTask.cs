@@ -19,7 +19,21 @@ public sealed class KeyboardTask : IAsyncDisposable
         RgbConfig? LastRgb,
         ResponseLevel? LastLevel,
         SleepTime? LastSleep,
-        Dictionary<int, byte>? LastRemaps);
+        Dictionary<int, byte>? LastRemaps,
+        bool TimeSyncPending = false,
+        DateTime? TimeBackoff = null,
+        DateTime? RgbBackoff = null,
+        DateTime? LevelBackoff = null,
+        DateTime? RemapBackoff = null);
+
+    /// <summary>A failed send (sleeping board, dropped ACK) is retried at most
+    /// this often — the USB re-scan tick fires every second, and without a
+    /// backoff one sleeping keyboard logged an error per second forever. A
+    /// config.toml change clears all backoffs so an intentional edit applies
+    /// immediately.</summary>
+    private const int BackoffSeconds = 30;
+
+    private static bool InBackoff(DateTime? until) => until.HasValue && DateTime.UtcNow < until.Value;
 
     private readonly Dictionary<string, DeviceEntry> _openDevices = [];
 
@@ -67,13 +81,21 @@ public sealed class KeyboardTask : IAsyncDisposable
                     }
                 }
 
-                await RefreshDevicesAsync(ct);
+                await RefreshDevicesAsync(reloadConfig, ct);
             }
         }
     }
 
-    private async Task RefreshDevicesAsync(CancellationToken ct)
+    private async Task RefreshDevicesAsync(bool configChanged, CancellationToken ct)
     {
+        if (configChanged)
+            foreach (var (path, entry) in _openDevices)
+                _openDevices[path] = entry with
+                {
+                    TimeBackoff = null, RgbBackoff = null,
+                    LevelBackoff = null, RemapBackoff = null,
+                };
+
         var hidDevices = (await _enumerator.GetDevicesAsync(ct)).ToList();
         var foundPaths = new HashSet<string>();
 
@@ -101,17 +123,13 @@ public sealed class KeyboardTask : IAsyncDisposable
             _log.LogInformation("New keyboard connected: {Manufacturer} {Name} (id: {Id}, path: {Path})",
                 keyboard.Manufacturer, keyboard.Name, id, path);
 
-            if (keyboard.Features.HasFlag(KeyboardFeatures.TimeSync))
-            {
-                try
-                {
-                    await KeyboardCommands.For(keyboard).SendTimeSyncAsync(DateTime.Now, ct);
-                    _log.LogInformation("Synced time!");
-                }
-                catch (Exception ex) { _log.LogWarning("Time sync failed: {Error}", ex.Message); }
-            }
-
-            _openDevices[path] = new DeviceEntry(keyboard, id, null, null, null, null);
+            // Time sync happens in SyncTimeAsync below — on this same pass for
+            // a fresh device, and every backoff interval until it succeeds
+            // (a sleeping board on first connect used to stay unsynced until
+            // someone unplugged it).
+            _openDevices[path] = new DeviceEntry(
+                keyboard, id, null, null, null, null,
+                TimeSyncPending: keyboard.Features.HasFlag(KeyboardFeatures.TimeSync));
         }
 
         // Remove disconnected
@@ -122,9 +140,30 @@ public sealed class KeyboardTask : IAsyncDisposable
             _openDevices.Remove(path);
         }
 
+        await SyncTimeAsync(ct);
         await UpdateRgbAsync(ct);
         await UpdateResponseLevelAsync(ct);
         await UpdateKeyRemapsAsync(ct);
+    }
+
+    private async Task SyncTimeAsync(CancellationToken ct)
+    {
+        foreach (var (path, entry) in _openDevices)
+        {
+            if (!entry.TimeSyncPending || InBackoff(entry.TimeBackoff)) continue;
+            try
+            {
+                await KeyboardCommands.For(entry.Keyboard).SendTimeSyncAsync(DateTime.Now, ct);
+                _openDevices[path] = entry with { TimeSyncPending = false };
+                _log.LogInformation("Synced time!");
+            }
+            catch (Exception ex)
+            {
+                _openDevices[path] = entry with { TimeBackoff = DateTime.UtcNow.AddSeconds(BackoffSeconds) };
+                _log.LogWarning("Time sync failed for {Name}, retrying in {Sec}s: {Error}",
+                    entry.Keyboard.Name, BackoffSeconds, ex.Message);
+            }
+        }
     }
 
     private async Task UpdateRgbAsync(CancellationToken ct)
@@ -132,6 +171,7 @@ public sealed class KeyboardTask : IAsyncDisposable
         foreach (var (path, entry) in _openDevices)
         {
             if (!entry.Keyboard.Features.HasFlag(KeyboardFeatures.Rgb)) continue;
+            if (InBackoff(entry.RgbBackoff)) continue;
             if (!_config.Keyboards.TryGetValue(entry.Id.Value, out var kbConfig))
             {
                 _log.LogWarning("No config entry for keyboard id {Id} ({Name})", entry.Id.Value, entry.Keyboard.Name);
@@ -150,7 +190,9 @@ public sealed class KeyboardTask : IAsyncDisposable
             }
             catch (Exception ex)
             {
-                _log.LogError("Failed to send RGB to {Path}: {Error}", path, ex.Message);
+                _openDevices[path] = entry with { RgbBackoff = DateTime.UtcNow.AddSeconds(BackoffSeconds) };
+                _log.LogWarning("Failed to send RGB to {Path} (retrying in {Sec}s): {Error}",
+                    path, BackoffSeconds, ex.Message);
             }
         }
     }
@@ -165,6 +207,7 @@ public sealed class KeyboardTask : IAsyncDisposable
         foreach (var (path, entry) in _openDevices)
         {
             if (!entry.Keyboard.Features.HasFlag(KeyboardFeatures.ResponseLevel)) continue;
+            if (InBackoff(entry.LevelBackoff)) continue;
             if (!_config.Keyboards.TryGetValue(entry.Id.Value, out var kbConfig)) continue;
 
             var configLevel = kbConfig.ResponseLevel;
@@ -187,7 +230,9 @@ public sealed class KeyboardTask : IAsyncDisposable
             }
             catch (Exception ex)
             {
-                _log.LogError("Failed to set response level/sleep timer on {Path}: {Error}", path, ex.Message);
+                _openDevices[path] = entry with { LevelBackoff = DateTime.UtcNow.AddSeconds(BackoffSeconds) };
+                _log.LogWarning("Failed to set response level/sleep timer on {Path} (retrying in {Sec}s): {Error}",
+                    path, BackoffSeconds, ex.Message);
             }
         }
     }
@@ -197,6 +242,7 @@ public sealed class KeyboardTask : IAsyncDisposable
         foreach (var (path, entry) in _openDevices)
         {
             if (!entry.Keyboard.Features.HasFlag(KeyboardFeatures.KeyRemap)) continue;
+            if (InBackoff(entry.RemapBackoff)) continue;
             if (!_config.Keyboards.TryGetValue(entry.Id.Value, out var kbConfig)) continue;
 
             var remaps = kbConfig.KeyRemaps;
@@ -214,7 +260,9 @@ public sealed class KeyboardTask : IAsyncDisposable
             }
             catch (Exception ex)
             {
-                _log.LogError("Failed to apply key remaps on {Path}: {Error}", path, ex.Message);
+                _openDevices[path] = entry with { RemapBackoff = DateTime.UtcNow.AddSeconds(BackoffSeconds) };
+                _log.LogWarning("Failed to apply key remaps on {Path} (retrying in {Sec}s): {Error}",
+                    path, BackoffSeconds, ex.Message);
             }
         }
     }
