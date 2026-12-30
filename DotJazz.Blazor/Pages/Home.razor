@@ -23,7 +23,7 @@
         </div>
     </div>
     <div class="header-actions">
-        <button class="icon-btn" @onclick="ToggleTheme"
+        <button class="icon-btn theme-btn" @onclick="ToggleTheme"
                 title="@(_light ? "Switch to dark mode" : "Switch to light mode")">
             @if (_light)
             {
@@ -34,7 +34,7 @@
                 <Sun />
             }
         </button>
-        <a class="icon-btn" href="@RepoUrl" target="_blank" rel="noopener" title="GitHub: Shy-Doge/DotJazz">
+        <a class="icon-btn repo-btn" href="@RepoUrl" target="_blank" rel="noopener" title="GitHub: Shy-Doge/DotJazz">
             <GitHub />
         </a>
         <button class="icon-btn" @onclick="OpenSettingsModal" title="Saved settings">
@@ -884,7 +884,7 @@
             <button class="btn @(_kbMacroRecording ? "btn-danger" : "")" @onclick="ToggleKbMacroRecordAsync">
                 @(_kbMacroRecording ? "■ Stop recording" : "● Record keystrokes")
             </button>
-            <button class="btn" disabled="@(_kbMacroSteps.Count == 0)" @onclick="ExportKbMacroAsync">⇓ Export</button>
+            <button class="btn" disabled="@(_kbMacroSteps.Count == 0)" @onclick="ExportKbMacroAsync"><Export /> Export</button>
             <span style="flex:1"></span>
             @if (Session.KeyboardMacros[_kbMacroSlot] is not null)
             {

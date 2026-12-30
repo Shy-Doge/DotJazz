@@ -1117,6 +1117,31 @@ hr.div{
   :root{ --unit:32px; --gap:4px; }
 }
 
+/* ---------- PHONE ---------- */
+/* Keep the desktop shape: the deck stays pinned at the top of the scroll and
+   everything else scrolls beneath it. The stage wears touch-action:none so
+   the view script's two-finger handlers get the pan and pinch instead of the
+   page scrolling under the fingers. The header's theme and GitHub buttons
+   move into the settings popup (.only-phone). */
+@media (max-width: 700px){
+  header{ padding:12px 16px; }
+  .brand small{ display:none; }
+  .brand h1{ font-size:16px; }
+  .theme-btn, .repo-btn{ display:none; }
+  .modal-actions.only-phone{ display:flex; }
+  .stage{
+    height:min(42svh, 340px); padding:20px 12px 44px;
+    position:sticky; top:0; z-index:30; flex:none;
+    background:color-mix(in srgb, var(--bg-0) 90%, transparent);
+    backdrop-filter:blur(8px);
+    touch-action:none;
+  }
+  /* The zoom cluster is the stage's only corner control — keep it clear of
+     the sticky edge now that the stage is short. */
+  .view-ctrl{ right:10px; bottom:8px; }
+  aside{ padding:18px 16px 26px; }
+}
+
 #blazor-error-ui {
   background: #b3564a;
   color: white;
@@ -1222,6 +1247,11 @@ hr.div{
 }
 
 .modal-actions{ display:flex; gap:10px; margin-top:18px; }
+/* The theme/GitHub row in the settings modal is the phone header's stand-in;
+   hidden above the phone breakpoint (min-width guard so file order cannot
+   fight the phone block's display:flex). */
+@media (min-width: 701px){ .modal-actions.only-phone{ display:none; } }
+a.btn{ text-decoration:none; }
 
 /* Settings modal: last-saved indicator + import label */
 .saved-stamp{
