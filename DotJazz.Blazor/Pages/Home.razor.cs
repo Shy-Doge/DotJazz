@@ -46,6 +46,7 @@ public partial class Home
         Session.DeviceRemapStateDirty -= ScheduleSave;
         Sections.Changed -= ScheduleSave;
         _saveDebounce?.Cancel();
+        _idleRef?.Dispose();
     }
 
     private void OnSessionChanged() => InvokeAsync(StateHasChanged);
@@ -66,12 +67,93 @@ public partial class Home
     // in sync after load, import and toggle.
     private bool _light;
 
+    // ---- Background ----
+    // Cosmetic only: DotJazzBg (index.html) owns the layers and the koi sim,
+    // Blazor just pushes the persisted choice and keeps the blob in step —
+    // same arrangement as the theme above.
+    private string _bg = "koi";
+    private int _fish = 5;
+
+    private static readonly (string Label, string Value)[] Backdrops =
+        [("Koi pond", "koi"), ("Grid", "grid"), ("Off", "off")];
+
+    private async Task SetBackground(string bg)
+    {
+        _bg = bg;
+        await JS.InvokeVoidAsync("DotJazzBg.set", bg);
+        await ArmIdleWatcher();
+        // Leaving koi while idle-zened: nothing will ever wake it, so the
+        // watcher's exit has to come with the watcher.
+        if (_zenAuto) { _zen = _zenAuto = false; await ApplyView(); }
+        ScheduleSave();
+    }
+
+    private async Task SetFish(int n)
+    {
+        _fish = Math.Clamp(n, 2, 14);
+        await JS.InvokeVoidAsync("DotJazzBg.setDensity", _fish);
+        ScheduleSave();
+    }
+
     private async Task ToggleTheme()
     {
         _light = !_light;
         await JS.InvokeVoidAsync("DotJazzTheme.setLight", _light);
         ScheduleSave();
     }
+
+    // ---- View chrome ----
+    // CRT overlay and zen (backdrop-only) mode: both are just classes on
+    // <html> (DotJazzView in index.html applies them; the boot script does
+    // the same pre-paint from the saved blob). The eye button in the brand
+    // cluster toggles zen, the settings modal toggles CRT.
+    //
+    // Zen has two doors in. The button is manual and persists. The other is
+    // the idle watcher: while a koi pond shows, a minute without mouse or
+    // keyboard slides the studio away on its own — and the next bit of
+    // activity (OnWake) slides it back. Auto zen never persists; a snapshot
+    // that stored "hidden" after an idle would boot into a UI the user never
+    // asked to hide.
+    private bool _crt;
+    private bool _zen;
+    private bool _zenAuto;
+    private DotNetObjectReference<Home>? _idleRef;
+
+    private ValueTask ApplyView() =>
+        JS.InvokeVoidAsync("DotJazzView.set", _crt, _zen, _zenAuto);
+
+    private async Task ToggleZen()
+    {
+        _zen = !_zen;
+        _zenAuto = false;   // a human touched the door
+        await ApplyView();
+        ScheduleSave();
+    }
+
+    private async Task SetCrt(bool on)
+    {
+        _crt = on;
+        await ApplyView();
+        ScheduleSave();
+    }
+
+    [JSInvokable]
+    public Task OnIdle() => InvokeAsync(async () =>
+    {
+        if (_zen) return;
+        _zen = _zenAuto = true;
+        await ApplyView();
+        StateHasChanged();
+    });
+
+    [JSInvokable]
+    public Task OnWake() => InvokeAsync(async () =>
+    {
+        if (!_zen || !_zenAuto) return;   // manual zen ignores activity
+        _zen = _zenAuto = false;
+        await ApplyView();
+        StateHasChanged();
+    });
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -90,8 +172,18 @@ public partial class Home
                 _savedAt = t;
         }
         await JS.InvokeVoidAsync("DotJazzTheme.setLight", _light);
+        await JS.InvokeVoidAsync("DotJazzBg.set", _bg);
+        await JS.InvokeVoidAsync("DotJazzBg.setDensity", _fish);
+        _idleRef = DotNetObjectReference.Create(this);
+        await ArmIdleWatcher();
+        await ApplyView();
         StateHasChanged();
     }
+
+    /// <summary>The idle watcher exists for the pond only — grid/off users
+    /// never asked for a screensaver.</summary>
+    private ValueTask ArmIdleWatcher() =>
+        JS.InvokeVoidAsync("DotJazzView.setIdle", _idleRef, _bg == "koi");
 
     /// <summary>
     /// Push a snapshot into UI + session state. Shared by the startup restore
@@ -131,6 +223,10 @@ public partial class Home
                 Session.KeyMacroBinds[idx] = (b.Slot, (MacroPlay)b.Play, Math.Clamp(b.Count, 1, 255));
         Sections.Replace(s.Collapsed);
         _light = s.Theme == "light";
+        _bg = s.Background is "grid" or "koi" or "off" ? s.Background : "koi";
+        _fish = Math.Clamp(s.FishCount, 2, 14);
+        _crt = s.Crt;
+        _zen = s.HideUI;
     }
 
     private void ScheduleSave()
@@ -177,6 +273,10 @@ public partial class Home
             { Slot = kv.Value.Slot, Play = (int)kv.Value.Play, Count = kv.Value.Count }),
         Collapsed = Sections.Collapsed,
         Theme = _light ? "light" : "dark",
+        Background = _bg,
+        FishCount = _fish,
+        Crt = _crt,
+        HideUI = _zen && !_zenAuto,
         DeviceRemapKeys = Session.CaptureDeviceRemapKeys(),
     };
 
@@ -253,6 +353,10 @@ public partial class Home
         {
             ApplySnapshot(snap);
             await JS.InvokeVoidAsync("DotJazzTheme.setLight", _light);
+            await JS.InvokeVoidAsync("DotJazzBg.set", _bg);
+            await JS.InvokeVoidAsync("DotJazzBg.setDensity", _fish);
+            await ArmIdleWatcher();
+            await ApplyView();
             ScheduleSave();   // persist the imported state immediately
             _importOk = true;
             _importMessage = $"Imported {e.File.Name} — {snap.Remaps.Count} remap(s). " +

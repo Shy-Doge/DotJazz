@@ -23,7 +23,6 @@
   --glass:rgba(12,13,15,.55);
   --glass-modal:rgba(16,17,19,.66);
   --overlay:rgba(8,9,10,.72);
-  --header-grad:linear-gradient(180deg, #0a0b0c 0%, #000 100%);
   --deck-grad:linear-gradient(180deg, #1c1e21 0%, #131416 100%);
   --navkey-grad:linear-gradient(180deg, #3a3d44 0%, #202226 100%);
   --connect-grad:linear-gradient(180deg, #1d1f23 0%, #131416 100%);
@@ -66,7 +65,6 @@ html.light{
   --glass:rgba(255,255,255,.62);
   --glass-modal:rgba(255,255,255,.74);
   --overlay:rgba(24,26,30,.32);
-  --header-grad:linear-gradient(180deg, #ffffff 0%, #f0f1f3 100%);
   --deck-grad:linear-gradient(180deg, #e8eaed 0%, #cfd2d7 100%);
   --navkey-grad:linear-gradient(180deg, #f4f5f7 0%, #d9dce1 100%);
   --connect-grad:linear-gradient(180deg, #ffffff 0%, #e9ebee 100%);
@@ -156,6 +154,131 @@ html.light .bg-ring { opacity:.7; }
 @media (prefers-reduced-motion:reduce){
   .bg-bands{ animation:none; opacity:.07; }
   .bg-ring, .bg-dot{ display:none; }
+}
+
+/* ---------- BACKGROUND MODES ---------- */
+/* The grid above is the default backdrop. Settings ▸ Background switches the page
+   between it, the ASCII koi pond, and bare colour. The choice persists in the
+   settings blob; index.html's boot script applies html.bg-koi / html.bg-off
+   pre-paint (no flash) and Blazor keeps it in sync afterwards. The classes own
+   the body tile and the two layers — DotJazzBg (index.html) only animates. */
+html.bg-koi .bg-fx, html.bg-off .bg-fx{ display:none; }
+html.bg-off body{ background:var(--bg-0); }
+/* The pond gets a faint depth wash instead of the grid tile — dark water toward
+   the edges, a little steel where the light would come through in the middle. */
+html.bg-koi body{
+  background:radial-gradient(ellipse 140% 100% at 50% 42%,
+      color-mix(in srgb, var(--steel) 4%, var(--bg-0)) 0%, var(--bg-0) 65%);
+}
+
+/* The pond is plain text in six layers, one flat colour each so a frame is six
+   textContent writes; per-glyph spans would mean parsing a few thousand of
+   them 22 times a second. Paint order comes from document order: water below,
+   then the koi's three skin layers (white, accent patches, dark fins/spots),
+   then lily pads floating over everything and their blooms on top.
+
+   Every layer glows — text-shadow in its own colour. On a pre the shadow is
+   drawn per glyph but rasterised with the text, and at ~20fps a pond-sized
+   blur is well inside what the compositor gives away for free. The accent
+   koi glow hardest; they are the subject. */
+.koi-pond{
+  position:fixed; inset:0; z-index:-1; overflow:hidden; pointer-events:none; display:none;
+  font-family:'JetBrains Mono',monospace; font-size:11px; line-height:1.5;
+}
+html.bg-koi .koi-pond{ display:block; }
+.koi-pond pre{ position:absolute; left:0; top:0; margin:0; white-space:pre; }
+.koi-water{ color:var(--ink-2); opacity:.4;
+  text-shadow:0 0 4px color-mix(in srgb, var(--ink-2) 40%, transparent); }
+.koi-white{ color:var(--ink-0); opacity:.95;
+  text-shadow:0 0 6px color-mix(in srgb, var(--ink-0) 35%, transparent); }
+.koi-warm { color:var(--steel); opacity:.95;
+  text-shadow:0 0 7px color-mix(in srgb, var(--steel) 60%, transparent); }
+.koi-dark { color:var(--ink-2); opacity:.85;
+  text-shadow:0 0 4px color-mix(in srgb, var(--ink-2) 25%, transparent); }
+.koi-pad  { color:#4d8f5a; opacity:.85;
+  text-shadow:0 0 5px rgba(77, 143, 90, .5); }
+.koi-bloom{ color:#cfa8e8; opacity:.95;
+  text-shadow:0 0 6px rgba(207, 168, 232, .65); }
+.koi-food { color:#e2c08d; opacity:.95;
+  text-shadow:0 0 5px rgba(226, 192, 141, .7); }
+/* One hidden 100-glyph line: the pond measures the font it will actually draw
+   with instead of assuming 1ch == width/height ratios. */
+.koi-probe{ position:absolute; left:0; top:0; visibility:hidden; white-space:pre; }
+html.light .koi-water{ opacity:.5; }
+html.light .koi-dark { opacity:.9; }
+
+/* ---- CRT overlay (html.crt) ----
+   Scanlines + vignette + an irregular flicker over the BACKDROP only:
+   painted at z-index:-1, the same layer the pond/grid live on but later in
+   the DOM, so it screens the backgrounds without touching the UI — the
+   glass panels still pick the scanlines up through their backdrop-filter,
+   which is the tasteful half of the effect anyway. pointer-events:none
+   keeps it inert. The flicker is slow and uneven (a tube, not a strobe);
+   reduced-motion users get a static tube instead. */
+html.crt body::after{
+  content:""; position:fixed; inset:0; z-index:-1; pointer-events:none;
+  background:
+    repeating-linear-gradient(0deg, rgba(0,0,0,.22) 0, rgba(0,0,0,.22) 1px,
+                              transparent 1px, transparent 3px),
+    radial-gradient(120% 100% at 50% 45%, transparent 58%, rgba(0,0,0,.4) 100%);
+  animation:crt-flicker 7s linear infinite;
+}
+@keyframes crt-flicker{
+  0%, 6.5%, 8%, 41%, 43%, 77%, 79%, 100% { opacity:1; }
+  7%   { opacity:.96; }
+  42%  { opacity:.9; }
+  42.4%{ opacity:.99; }
+  78%  { opacity:.97; }
+}
+/* On white the dark scanlines read as dirt — soften them and warm the
+   vignette a touch so the light theme keeps its airiness. */
+html.light.crt body::after{
+  background:
+    repeating-linear-gradient(0deg, rgba(40,45,60,.08) 0, rgba(40,45,60,.08) 1px,
+                              transparent 1px, transparent 3px),
+    radial-gradient(120% 100% at 50% 45%, transparent 58%, rgba(40,50,70,.16) 100%);
+}
+@media (prefers-reduced-motion: reduce){ html.crt body::after{ animation:none; } }
+
+/* ---- Zen mode (html.zen): the backdrop, nothing else — with an exit ----
+   Everything SLIDES off: the bar lifts away, the deck sinks, the rail runs
+   off to the right, all in ~0.5 s — and the same choreography plays in
+   reverse on restore (removing the class transitions back, so visibility
+   must flip instantly on that leg: the base rules carry a zero-second
+   visibility transition for exactly that). The header box itself stays put
+   — it anchors the eye button, which simply dims in place and floats over
+   the pond where the bar used to be. pointer-events dies with the class.
+   Esc and the button restore; the pond stays interactive: right-click
+   still feeds, left-click still spooks. */
+.stage{ transition:transform .5s cubic-bezier(.4,0,.2,1), opacity .4s ease; }
+aside{ transition:width .25s ease, transform .5s cubic-bezier(.4,0,.2,1), opacity .4s ease; }
+html.zen header{ pointer-events:none; }
+html.zen header::before{ opacity:0; }
+html.zen header .brand, html.zen header .header-actions{
+  transform:translateY(-140%); opacity:0; visibility:hidden;
+  transition:transform .45s cubic-bezier(.4,0,.2,1), opacity .35s ease, visibility 0s linear .4s;
+}
+html.zen .stage{ transform:translateY(30px); opacity:0; }
+html.zen aside{ transform:translateX(112%); opacity:0; }
+html.zen .workspace{ pointer-events:none; }
+html.zen .rail-grip, html.zen .rail-toggle{ opacity:0; pointer-events:none; }
+.rail-grip, .rail-toggle{ transition:opacity .3s ease; }
+/* Idle-entered zen (zen-auto) looks identical; only the wake rules in JS
+   differ. The eye stays exactly where it hangs in normal mode — no
+   teleport mid-fade — and stays findable: the pond has no chrome, so this
+   single control must never fade into the water. */
+html.zen .zen-btn{ opacity:.55; pointer-events:auto; }
+html.zen .zen-btn:hover{ opacity:1; }
+/* Normal mode: the eye hangs just BELOW the topbar (anchored to it, so it
+   tracks the bar's height on every breakpoint), half-faint over the pond. */
+.zen-btn{
+  position:absolute; top:100%; left:14px; margin-top:12px; z-index:20;
+  opacity:.45; transition:opacity .2s;
+}
+.zen-btn:hover{ opacity:1; }
+@media (prefers-reduced-motion: reduce){
+  html.zen header .brand, html.zen header .header-actions, html.zen .stage,
+  html.zen aside, html.zen header::before{ transition:none; }
 }
 html.light .deck{
   box-shadow:
@@ -307,8 +430,38 @@ header{
   align-items:center;
   justify-content:space-between;
   padding:22px 36px;
+  /* No background here — the glass lives on ::before so zen mode can fade
+     it out (a gradient itself has no transition). The header used to be an
+     opaque gradient slab; now the backdrop shows through uniformly. */
+  /* Anchor for the zen button (absolute, top:100%) — and the header must
+     out-rank .workspace, or the button would paint under the stage. */
+  position:relative; z-index:20;
+}
+header::before{
+  content:""; position:absolute; inset:0; pointer-events:none;
+  /* Below the bar's own content (z-index:-1, same trick as aside::before):
+     a positioned pseudo paints ABOVE in-flow siblings otherwise, and its
+     backdrop-filter would then blur the title and buttons themselves.
+     Header is a stacking context (z-index:20), so -1 can't escape it. */
+  z-index:-1;
   border-bottom:1px solid var(--line);
-  background:var(--header-grad);
+  background:linear-gradient(180deg, var(--glass), color-mix(in srgb, var(--glass) 40%, transparent));
+  backdrop-filter:blur(6px);
+  -webkit-backdrop-filter:blur(6px);
+  transition:opacity .45s ease;
+}
+/* The bar's two clusters slide out as pieces when zen arrives. */
+header .brand, header .header-actions{
+  transition:transform .45s cubic-bezier(.4,0,.2,1), opacity .35s ease, visibility 0s;
+}
+/* The glass is see-through, so on the busy backdrops the small chrome text
+   fights the pond for attention. A theme-aware halo keeps every label in
+   the header and the rail legible without touching the glass itself. */
+header, aside{
+  text-shadow:0 1px 2px rgba(0, 0, 0, .75), 0 0 8px rgba(0, 0, 0, .45);
+}
+html.light header, html.light aside{
+  text-shadow:0 1px 2px rgba(255, 255, 255, .85), 0 0 8px rgba(255, 255, 255, .5);
 }
 .brand{ display:flex; align-items:center; gap:14px; }
 .brand-mark{
@@ -1019,6 +1172,11 @@ body.rail-collapsed aside{
   display:flex; justify-content:space-between; align-items:center;
   font-size:11.5px; color:var(--ink-1); letter-spacing:.5px; margin-bottom:9px; font-weight:500;
 }
+/* Checkbox variant: the label IS the control — box left, text beside it,
+   clickable as one. (.field label is a name/value space-between row, so
+   both the axis and the gap need overriding.) */
+.field label.check-row{ justify-content:flex-start; gap:10px; cursor:pointer; }
+.field label.check-row input[type=checkbox]{ accent-color:var(--steel); width:15px; height:15px; }
 .field label .val{
   font-family:'JetBrains Mono', monospace; font-size:10.5px; color:var(--steel);
   background:var(--input); padding:2px 8px; border-radius:5px; border:1px solid var(--line);

@@ -71,6 +71,25 @@ public sealed class SettingsService
         /// <summary>"dark" (default) or "light".</summary>
         public string Theme { get; set; } = "dark";
 
+        /// <summary>Studio backdrop: "koi" (the default ASCII koi pond),
+        /// "grid" (the old "+" wash) or "off". index.html's boot script reads
+        /// this field by the same strings — keep the two in step.</summary>
+        public string Background { get; set; } = "koi";
+
+        /// <summary>Koi count for the pond backdrop (DotJazzBg.setDensity,
+        /// clamped 2–14 there as well).</summary>
+        public int FishCount { get; set; } = 5;
+
+        /// <summary>CRT overlay (scanlines + vignette + flicker) over the
+        /// whole app — a class on &lt;html&gt;, applied pre-paint by the boot
+        /// script in index.html like the theme and background.</summary>
+        public bool Crt { get; set; }
+
+        /// <summary>Zen mode: the interface is hidden and only the backdrop
+        /// remains. The eye button (fixed top-left while zen) and Esc bring
+        /// it back; the boot script restores the hidden state pre-paint.</summary>
+        public bool HideUI { get; set; }
+
         /// <summary>UTC round-trip ("O") stamp of the last save; shown in the
         /// settings modal and carried through export files.</summary>
         public string? SavedAt { get; set; }
@@ -135,6 +154,8 @@ public sealed class SettingsService
         s.MacroBinds ??= new();
         s.Collapsed ??= new();
         s.DeviceRemapKeys ??= new();
+        if (s.Background is not ("grid" or "koi" or "off")) s.Background = "koi";
+        s.FishCount = Math.Clamp(s.FishCount, 2, 14);
         foreach (var (k, v) in s.DeviceRemapKeys.ToList())
             if (v is null) s.DeviceRemapKeys[k] = new();
         for (int i = 0; i < s.Macros.Count; i++)

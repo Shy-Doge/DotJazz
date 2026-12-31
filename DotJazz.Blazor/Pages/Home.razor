@@ -47,6 +47,20 @@
             <span>@Session.StatusText</span>
         </div>
     </div>
+    @* Zen toggle: hides everything but the backdrop. Anchored below the
+       topbar (header is its positioned anchor; see .zen-btn in app.css);
+       while zen it floats top-left. Esc does the same (index.html). *@
+    <button class="icon-btn zen-btn" @onclick="ToggleZen"
+            title="@(_zen ? "Show interface (Esc)" : "Hide interface — just the backdrop")">
+        @if (_zen)
+        {
+            <Eye />
+        }
+        else
+        {
+            <EyeOff />
+        }
+    </button>
 </header>
 
 <div class="workspace">
@@ -308,6 +322,37 @@
                 <span>Nothing saved yet — settings are written automatically<br />
                     <small>as soon as you change anything</small></span>
             }
+        </div>
+
+        <div class="field">
+            <label>Background</label>
+            <Segmented Items="@Backdrops" Selected="@_bg" SelectedChanged="@((string v) => SetBackground(v))" />
+            <div class="hint">The animated backdrop behind the studio. Koi pond is an
+                ASCII pond with fish that wander it — left-click sends a ripple through
+                the glyphs and scatters them; right-click feeds them.</div>
+        </div>
+
+        @if (_bg == "koi")
+        {
+            <div class="field">
+                <label>Koi Count <span class="val">@_fish</span></label>
+                <RangeSlider Min="2" Max="14" Value="@_fish"
+                             OnInput="@((int v) => SetFish(v))" />
+                <div class="hint">More koi also brings more lily pads. Right-click the
+                    water anywhere to drop food — the nearest fish turn for it. Left
+                    click spooks them. After a quiet minute the studio slides away
+                    and leaves just the pond; any movement brings it back.</div>
+            </div>
+        }
+
+        <div class="field">
+            <label class="check-row">
+                <input type="checkbox" checked="@_crt"
+                       @onchange="@(async e => await SetCrt((bool)e.Value!))" />
+                CRT effect
+            </label>
+            <div class="hint">Scanlines, vignette and a faint flicker over the whole
+                studio. The pond glows best with it on.</div>
         </div>
 
         @* Phone-only row: at phone width the header hides its theme and repo
