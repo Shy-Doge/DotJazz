@@ -16,6 +16,7 @@ buf[1]  = effect code      (Standard table below)
 buf[2]  = R
 buf[3]  = G
 buf[4]  = B
+buf[9]  = 1 → "RGB colour" (colourful — see below); 0 = the fixed RGB above
 buf[10] = brightness       (0–5, raw)
 buf[11] = 5 - speed        (INVERTED — see below)
 buf[12] = direction        (0 = left→right, 1 = right→left)
@@ -24,9 +25,17 @@ buf[16] = 0x55
 rest    = 0x00
 ```
 
-Rainbow is **not** supported on the Standard family — the code throws
-`NotSupportedException`. (On the AK980 the equivalent look is the `Spectrum`
-effect.)
+### RGB colour (the vendor's rainbow)
+
+The vendor's own RGB page builder (Ghidra `FUN_0042b0a0`, fed from its
+`t_light_data` table) writes the row's `colorful` column into `buf[9]`. Set,
+the effect cycles hue across the board instead of holding one colour — this
+is the vendor app's **Rolling + RGB colour** = left-to-right rainbow. The
+studio's Rainbow swatch sets `Color.Rainbow`, which lands here (and on each
+family's equivalent: Direct `buf[13]=0x01`, the radio apply frame byte 12,
+SinoWealth palette slot 7). The RGB triple still rides at `buf[2..4]` (the
+vendor sends the row's `color_value`, a COLORREF — the factory rows confirm
+byte order R,G,B) but the board ignores it while the flag is set.
 
 ### Standard effect codes
 
@@ -82,6 +91,12 @@ and the color is a palette entry, not a payload byte.
 
 ### SinoWealth effect codes (F99 set)
 
+The vendor's own table (`text.xml`, extracted from `AULA F99 driver.exe`)
+names these codes differently from the Ajazz list — the studio labels
+effects per-protocol, so an F99 shows "Rainbow" (3), "Respire" (2),
+"Fixed on" (1), "Raindrops" (5) etc. while an AK980 keeps its vendor's
+words ("Spectrum" 8, "Breath" 7…). Same codes, the buyer's vocabulary.
+
 | Effect | Code | Effect | Code |
 |---|---|---|---|
 | LED Off | 0 | Retro snake | 10 |
@@ -91,7 +106,7 @@ and the color is a palette entry, not a payload byte.
 | Flash away | 4 | Windmill | 15 |
 | Rain | 5 | Waterfall | 16 |
 | Ripples | 7 | Blossoming | 17 |
-| Stars | 8 | | |
+| Stars | 8 | Self-define | 21 |
 
 (Brightness on this family is **0…4**, the repo's `Full` collapses onto 4;
 speed is 0…4 with **4 = fastest**, i.e. inverted like Standard but on five
@@ -110,7 +125,21 @@ right = fast regardless of family.
 `0…5` = Lowest, Low, Medium, High, Highest, Full. `Full` (5) is the hardware's
 100% step; `Highest` (4) tops out around 80%. Written raw on both families.
 
+### Self-define (per-key colours, F99)
+
+Effect 21 (`0x15`) shows a 384-byte block of per-key colours instead of
+running an effect: three 126-byte planes (red at `0x000`, green at `0x07E`,
+blue at `0x0FC`) indexed by the key's matrix number — the same numbering as
+the key matrix, per model (the F99's is transcribed from KB.ini into
+`DotJazz.Blazor/Models/AulaF99Layout.cs`). Showing needs config `0x0A = 0x15`
+AND `0x09 = 1`; brightness for the block is its own byte, `0x75` (0–4).
+The block writes `02`/reads `42` over the radio (`06`/`86` wired), group 0,
+trailer `5A A5` at `0x17E` — real boards answer reads several packets short,
+the tail and trailer simply missing (like the matrix). The studio paints
+directly on the keyboard preview: click a key, it gets the picker colour.
+
 ## Color
 
 `#rrggbb` → R, G, B bytes at the family's color offsets, or the rainbow flag
-(Direct only). White (`#ffffff`) is the default.
+(each family has one: Standard `buf[9]`, Direct `buf[13]`, radio apply byte
+12, SinoWealth palette slot 7). White (`#ffffff`) is the default.

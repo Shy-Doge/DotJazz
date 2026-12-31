@@ -22,15 +22,68 @@
     @if (Session.DraftEffect != Effect.LedOff)
     {
         @* Spectrum and Colourful paint many colours at once, so there is no
-           colour to pick. See Session.HasPickedColor. *@
-        @if (Session.HasPickedColor)
+           colour to pick. See Session.HasPickedColor. Self-define is the one
+           mode where the board itself is the control: every key takes its
+           colour from the paint map (click a key to lay the brush colour
+           on it), so there the same bar picks the brush — no rainbow mode.
+
+           The picker input is throttled: the native dialog fires oninput on
+           every pointer move, and each event is a WASM round trip plus a
+           render — unthrottled that saturates the UI thread mid-drag. The
+           preview keeps moving anyway (the pump pushes to the DOM at 80 ms,
+           and @onchange guarantees the final value lands). *@
+        @if (Session.DraftEffect == Effect.SelfDefine)
         {
             <div class="field">
-                <label>Color</label>
-                <div class="color-row">
-                    <input type="color" value="@Session.DraftHex" @oninput="OnColorChanged" />
-                    <span class="hex" id="hex-label">@Session.DraftHex.ToUpperInvariant()</span>
+                <label>Paint brush <span class="val" id="hex-label">@Session.DraftHex.ToUpperInvariant()</span></label>
+                <div class="swatch-bar">
+                    <label class="swatch-custom @(CustomActive() ? "active" : "")" title="Custom brush colour">
+                        <input type="color" value="@Session.DraftHex"
+                               @oninput="OnColorChanged" @oninput:throttle="40" @onchange="OnColorChanged" />
+                        <svg class="pick-badge" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                            <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 5.63l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83a1 1 0 0 0 0-1.41z"/>
+                        </svg>
+                    </label>
+                    @foreach (var c in PresetColors)
+                    {
+                        var cc = c;
+                        <button type="button" class="swatch @(PresetActive(cc))" style="background:@cc"
+                                title="@cc" @onclick="() => PickPreset(cc)"></button>
+                    }
                 </div>
+                <div class="hint">Click keys on the keyboard to paint them; pick black to turn one off.</div>
+                <div class="btn-row">
+                    <button class="btn" @onclick="OnFillAllClicked">Fill all keys</button>
+                    <button class="btn" @onclick="OnClearAllClicked">Clear all</button>
+                </div>
+            </div>
+        }
+        else if (Session.HasPickedColor)
+        {
+            <div class="field">
+                <label>Color <span class="val" id="hex-label">@(Session.DraftRainbow ? "RAINBOW" : Session.DraftHex.ToUpperInvariant())</span></label>
+                <div class="swatch-bar">
+                    <label class="swatch-custom @(CustomActive() ? "active" : "")" title="Custom colour">
+                        <input type="color" value="@Session.DraftHex"
+                               @oninput="OnColorChanged" @oninput:throttle="40" @onchange="OnColorChanged" />
+                        <svg class="pick-badge" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                            <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 5.63l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83a1 1 0 0 0 0-1.41z"/>
+                        </svg>
+                    </label>
+                    @foreach (var c in PresetColors)
+                    {
+                        var cc = c;
+                        <button type="button" class="swatch @(PresetActive(cc))" style="background:@cc"
+                                title="@cc" @onclick="() => PickPreset(cc)"></button>
+                    }
+                    <button type="button" class="swatch-rainbow @(Session.DraftRainbow ? "active" : "")"
+                            title="Rainbow — cycle every hue (the vendor's RGB colour)"
+                            aria-label="Rainbow colour" @onclick="OnRainbowClicked"></button>
+                </div>
+                @if (Session.DraftRainbow)
+                {
+                    <div class="hint">The colours cycle on the keyboard itself, on any effect — Rolling is the vendor's own pairing.</div>
+                }
             </div>
         }
 

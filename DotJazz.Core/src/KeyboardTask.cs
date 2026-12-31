@@ -223,7 +223,7 @@ public sealed class KeyboardTask : IAsyncDisposable
 
             try
             {
-                await KeyboardCommands.For(entry.Keyboard).SendResponseLevelAsync(level, sleep, ct);
+                await KeyboardCommands.For(entry.Keyboard).SendResponseLevelAsync(level, sleep, ct: ct);
                 _openDevices[path] = entry with { LastLevel = level, LastSleep = sleep };
                 _log.LogInformation("Response level set to {Level}, sleep timer set to {Sleep} on {Name}",
                     level, sleep, entry.Keyboard.Name);

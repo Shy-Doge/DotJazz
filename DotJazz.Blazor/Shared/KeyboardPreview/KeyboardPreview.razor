@@ -6,9 +6,9 @@
    child layer order are contractual, keep them. *@
 
 <div id="keyboard" class="@Class" style="@Style">
-    @for (int r = 0; r < KeyboardLayout.Rows.Count; r++)
+    @for (int r = 0; r < ActiveRows.Count; r++)
     {
-        var row = KeyboardLayout.Rows[r];
+        var row = ActiveRows[r];
         <div class="krow">
             @for (int c = 0; c < row.Count; c++)
             {
@@ -29,7 +29,7 @@
                     {
                         <div class="key-slot">
                             <button type="button" class="key @key.Class @(Remappable ? "remappable" : "") @(IsRemapped(key) ? "remapped" : "")"
-                                    style="@fx" data-tip="@Tip(key)" data-keycode="@key.HidCode?.ToString("x2")"
+                                    style="@(fx + (KeyStyle?.Invoke(key) ?? ""))" data-tip="@Tip(key)" data-keycode="@key.HidCode?.ToString("x2")"
                                     aria-label="@Tip(key)" tabindex="@(Remappable ? null : -1)"
                                     @onclick="() => OnKeyClick.InvokeAsync(key)">
                                 <div class="glow"></div>
@@ -48,7 +48,7 @@
                     else
                     {
                         <button type="button" class="key @key.Class @(Remappable ? "remappable" : "") @(IsRemapped(key) ? "remapped" : "")"
-                                style="@fx" data-tip="@Tip(key)" data-keycode="@key.HidCode?.ToString("x2")"
+                                style="@(fx + (KeyStyle?.Invoke(key) ?? ""))" data-tip="@Tip(key)" data-keycode="@key.HidCode?.ToString("x2")"
                                 aria-label="@Tip(key)" tabindex="@(Remappable ? null : -1)"
                                 @onclick="() => OnKeyClick.InvokeAsync(key)">
                             <div class="glow"></div>

@@ -38,7 +38,10 @@ public sealed class AulaF99 : SinoWealthKeyboard
 
     // ── Capabilities ────────────────────────────────────────────────────────
     public override KeyboardFeatures Features =>
-        KeyboardFeatures.Rgb | KeyboardFeatures.KeyRemap | KeyboardFeatures.Macros;
+        KeyboardFeatures.Rgb | KeyboardFeatures.KeyRemap | KeyboardFeatures.Macros |
+        KeyboardFeatures.SleepTimer | KeyboardFeatures.Debounce |
+        KeyboardFeatures.SystemMode | KeyboardFeatures.WinLock |
+        KeyboardFeatures.FactoryReset;
 
     // ── Model identity ─────────────────────────────────────────────────────
     // KB.ini lists a Psd PER TRANSPORT (marcoslor's table, cross-checked
@@ -55,6 +58,8 @@ public sealed class AulaF99 : SinoWealthKeyboard
     protected override byte WritePaletteCmd => 0x0A;
     protected override byte ReadMatrixCmd   => 0x83;
     protected override byte WriteMatrixCmd  => 0x03;
+    protected override byte ReadPerKeyCmd   => 0x86;
+    protected override byte WritePerKeyCmd  => 0x06;
 
     protected override Task<byte[]> ReadBlockAsync(byte readCmd, int arg, int size, CancellationToken ct)
         => _proto.ReadBlockAsync(readCmd, (byte)arg, size, ct);

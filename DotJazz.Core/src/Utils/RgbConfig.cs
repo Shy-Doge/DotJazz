@@ -58,6 +58,7 @@ public enum Effect
     Windmill,      // vendor "Rotating windmill"
     Waterfall,     // vendor "Colorful waterfall"
     Blossoming,    // vendor "Blossoming"
+    SelfDefine,    // vendor "Self-define": one colour per key (see PerKey)
 }
 
 /// <summary>Parsed color: either an RGB triplet or "rainbow".</summary>
@@ -102,6 +103,14 @@ public sealed class RgbConfig : IEquatable<RgbConfig>
     public Speed Speed { get; set; } = Speed.Medium;
     public Brightness Brightness { get; set; } = Brightness.Highest;
     public Direction Direction { get; set; } = Direction.LeftToRight;
+
+    /// <summary>
+    /// SinoWealth self-define: the 384-byte three-plane colour block
+    /// (SinoWealthCommand.BuildPerKeyPlane) for Effect.SelfDefine. RgbConfig
+    /// stays the single carrier into SendSinoRgbAsync; equality ignores it
+    /// (the studio re-sends the paint on every click anyway).
+    /// </summary>
+    public byte[]? PerKey { get; set; }
 
     public static RgbConfig FromToml(TomlTable table)
     {
@@ -152,7 +161,14 @@ public sealed class RgbConfig : IEquatable<RgbConfig>
         }
         else
         {
-            if (Color.IsRainbow) throw new NotSupportedException("Rainbow not supported for this keyboard.");
+            // Standard (AK980 wired): the vendor's own RGB page builder
+            // (Ghidra FUN_0042b0a0, from t_light_data) writes the DB's
+            // `colorful` column at report byte 9 — the hue animation every
+            // effect understands ("RGB color" in the vendor picker: Rolling
+            // + colorful = rainbow left→right). The RGB triple rides along
+            // (the vendor sends the row's colour_value) but the board
+            // ignores it while the flag is set.
+            if (Color.IsRainbow) buf[9] = 0x01;
             buf[2] = Color.R; buf[3] = Color.G; buf[4] = Color.B;
         }
     }
@@ -206,6 +222,7 @@ public sealed class RgbConfig : IEquatable<RgbConfig>
                 Effect.Windmill    => 15,  // Rotating windmill
                 Effect.Waterfall   => 16,  // Colorful waterfall
                 Effect.Blossoming  => 17,  // Blossoming
+                Effect.SelfDefine  => 0x15, // 21: per-key colours (config 09=1 + the block)
                 _ => null,
             };
 

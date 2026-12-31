@@ -51,6 +51,19 @@ public sealed partial class StudioSession : IAsyncDisposable
     public ResponseLevel ResponseLevel { get; set; } = ResponseLevel.Level1;
     public SleepTime SleepTime { get; set; } = SleepTime.OneMinute;
 
+    // System-tab extras (vendor-parity). The AK980 pair (toggles/fn) rides
+    // the system frame; the SinoWealth set (debounce/system mode/win lock)
+    // patches the config block. Persisted with the rest of the device
+    // settings; SinoWealth values are overwritten by the device on connect
+    // (the config block is the source of truth there).
+    public int DebounceStep { get; set; } = 1;              // 0–4 → 1–5 ms
+    public bool FnToggle { get; set; }                      // AK980: fn layer toggles
+    public bool DisableWin { get; set; }
+    public bool DisableAltTab { get; set; }
+    public bool DisableAltF4 { get; set; }
+    public SystemMode SystemMode { get; set; }              // SinoWealth ‡
+    public bool WinLock { get; set; }                       // SinoWealth ‡
+
     /// <summary>Battery percent (1..100) for wireless keyboards that report
     /// it; null until the first successful read (and after disconnect).</summary>
     public int? KeyboardBattery { get; private set; }
@@ -216,6 +229,15 @@ public sealed partial class StudioSession : IAsyncDisposable
                     finally { _commandLock.Release(); }
                 }
                 catch { /* non-fatal — keyboard still usable without a time sync */ }
+            }
+
+            // SinoWealth keeps system settings on the board itself (Fn
+            // shortcuts change them) — read them back so the panel shows
+            // the truth, not the last-persisted guess.
+            if (keyboard is not null)
+            {
+                await SyncSystemStateFromDeviceAsync();
+                await SyncSelfDefineFromDeviceAsync();
             }
 
             if (mouse is not null)

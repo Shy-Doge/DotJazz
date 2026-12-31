@@ -6,19 +6,93 @@
 @* System panel module — the first section extracted from Home. Modules own
    their markup and handlers, talk to the session directly, re-render from
    Session.Changed, and ask the page to persist through OnChanged. Home keeps
-   the device gating; the per-model feature check stayed with the content. *@
+   the device gating; the per-model feature check stayed with the content.
+   Every control is gated on its OWN feature flag: the AK980 family and the
+   SinoWealth family share this panel but expose different settings (and
+   SinoWealth values are synced FROM the board on connect). *@
 <Section Title="System" Open="@Sections.IsOpen("system")" OnToggle='() => Sections.Toggle("system")'>
-    @if (Session.Keyboard?.Features.HasFlag(KeyboardFeatures.ResponseLevel) ?? false)
+    @if (Has(KeyboardFeatures.ResponseLevel))
     {
         <div class="field">
             <label>Response Level <span class="val">@((int)Session.ResponseLevel)</span></label>
             <RangeSlider Min="1" Max="5" Value="@((int)Session.ResponseLevel)" OnInput="OnResponseLevelChanged" />
             <div class="hint">@ResponseLevelHint((int)Session.ResponseLevel)</div>
         </div>
+    }
 
+    @* Sleep rides the same frame as the response level on the AK980, and
+       lives in the config block on the F99 — either flag lights it up. *@
+    @if (Has(KeyboardFeatures.ResponseLevel) || Has(KeyboardFeatures.SleepTimer))
+    {
         <div class="field">
             <label>Sleep Timer <span class="val">@SleepTimeLabel(Session.SleepTime)</span></label>
             <RangeSlider Min="0" Max="3" Value="@SleepTimeIndex(Session.SleepTime)" OnInput="OnSleepChanged" />
+        </div>
+    }
+
+    @if (Has(KeyboardFeatures.Debounce))
+    {
+        <div class="field">
+            <label>Debounce <span class="val">@(Session.DebounceStep + 1) ms</span></label>
+            <RangeSlider Min="0" Max="4" Value="@Session.DebounceStep" OnInput="OnDebounceChanged" />
+            <div class="hint">Key chatter on fast switches? Raise one step.</div>
+        </div>
+    }
+
+    @if (Has(KeyboardFeatures.FnSwitch))
+    {
+        <div class="field">
+            <label>Fn Behaviour</label>
+            <Segmented Items="@FnModes" Selected="@Session.FnToggle"
+                         SelectedChanged="@((bool v) => OnFnChanged(v))" />
+        </div>
+    }
+
+    @if (Has(KeyboardFeatures.SystemToggles))
+    {
+        <div class="field">
+            <label>Windows Key</label>
+            <Segmented Items="@NormalDisabled" Selected="@Session.DisableWin"
+                         SelectedChanged="@((bool v) => OnDisableWinChanged(v))" />
+        </div>
+
+        <div class="field">
+            <label>Alt + Tab</label>
+            <Segmented Items="@NormalDisabled" Selected="@Session.DisableAltTab"
+                         SelectedChanged="@((bool v) => OnDisableAltTabChanged(v))" />
+        </div>
+
+        <div class="field">
+            <label>Alt + F4</label>
+            <Segmented Items="@NormalDisabled" Selected="@Session.DisableAltF4"
+                         SelectedChanged="@((bool v) => OnDisableAltF4Changed(v))" />
+        </div>
+    }
+
+    @if (Has(KeyboardFeatures.SystemMode))
+    {
+        <div class="field">
+            <label>Host System</label>
+            <Segmented Items="@SystemModes" Selected="@Session.SystemMode"
+                         SelectedChanged="@((SystemMode m) => OnSystemModeChanged(m))" />
+            <div class="hint">Reassigned from the vendor binary — tell us if your board ignores it.</div>
+        </div>
+
+        <div class="field">
+            <label>Windows Key</label>
+            <Segmented Items="@UnlockModes" Selected="@Session.WinLock"
+                         SelectedChanged="@((bool v) => OnWinLockChanged(v))" />
+        </div>
+    }
+
+    @if (Has(KeyboardFeatures.FactoryReset))
+    {
+        <div class="field">
+            <button class="@(_confirmReset ? "btn btn-danger armed" : "btn btn-danger")"
+                    @onclick="OnFactoryResetAsync">
+                @(_confirmReset ? "Really reset? Click again" : "Restore factory settings")
+            </button>
+            <div class="hint">Clears remaps, macros and lighting on the keyboard itself.</div>
         </div>
     }
 </Section>

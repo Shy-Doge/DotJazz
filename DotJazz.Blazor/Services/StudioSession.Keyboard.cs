@@ -1,4 +1,5 @@
 using DotJazz.Core.Enums;
+using DotJazz.Core.Keyboards;
 using DotJazz.Core.Utils;
 using DotJazz.Blazor.Models;
 
@@ -48,18 +49,107 @@ public sealed partial class StudioSession
         catch (OperationCanceledException) { }
     }
 
-    public async Task ApplyResponseLevelAsync()
+    /// <summary>
+    /// Push every System-panel setting the connected keyboard supports, in
+    /// as few writes as its protocol allows: the AK980 transports carry
+    /// level+sleep+toggles+fn in one system frame; SinoWealth keyboards
+    /// patch all owned system fields into one config-block write.
+    /// </summary>
+    public async Task ApplySystemAsync()
     {
-        if (Keyboard is null || !Keyboard.Features.HasFlag(KeyboardFeatures.ResponseLevel)) return;
+        if (Keyboard is not { } kb) return;
+        var f = kb.Features;
+        if (!f.HasFlag(KeyboardFeatures.ResponseLevel) && !f.HasFlag(KeyboardFeatures.SleepTimer)
+            && !f.HasFlag(KeyboardFeatures.Debounce)) return;
         await _commandLock.WaitAsync();
         try
         {
-            await KeyboardCommands.For(Keyboard).SendResponseLevelAsync(ResponseLevel, SleepTime);
+            if (f.HasFlag(KeyboardFeatures.ResponseLevel))
+                await KeyboardCommands.For(kb).SendResponseLevelAsync(
+                    ResponseLevel, SleepTime, DisableAltTab, DisableAltF4, DisableWin, FnToggle);
+            else if (kb is SinoWealthKeyboard sino)
+            {
+                // One config read-modify-write for the whole system page.
+                await sino.WriteSystemSettingsAsync(
+                    SleepTime, DebounceStep, SystemMode, WinLock);
+            }
             LastError = null;
         }
         catch (Exception ex) { LastError = ex.Message; }
         finally { _commandLock.Release(); }
         NotifyChanged();
+    }
+
+    /// <summary>SinoWealth factory reset (‡ unverified wire effect — the UI
+    /// carries a confirm step before calling this).</summary>
+    public async Task FactoryResetAsync()
+    {
+        if (Keyboard is not SinoWealthKeyboard { Features: var f } sino
+            || !f.HasFlag(KeyboardFeatures.FactoryReset)) return;
+        await _commandLock.WaitAsync();
+        try
+        {
+            await sino.FactoryResetAsync();
+            LastError = null;
+        }
+        catch (Exception ex) { LastError = ex.Message; }
+        finally { _commandLock.Release(); }
+        NotifyChanged();
+    }
+
+    /// <summary>
+    /// Self-define colours live on the board — read them back after a
+    /// connect so painting starts from the truth. Best effort: a sleeping
+    /// board keeps the persisted picture.
+    /// </summary>
+    public async Task SyncSelfDefineFromDeviceAsync()
+    {
+        if (Keyboard is not SinoWealthKeyboard sino) return;
+        try
+        {
+            await _commandLock.WaitAsync();
+            Dictionary<int, int> colors;
+            try { colors = await sino.ReadSelfDefineColorsAsync(); }
+            finally { _commandLock.Release(); }
+
+            SelfDefineColors.Clear();
+            foreach (var (led, rgb) in colors) SelfDefineColors[led] = rgb;
+            SyncRgbFromDraft();
+            NotifyChanged();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Studio] Self-define sync skipped: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// SinoWealth keeps its system settings in the config block, so the
+    /// board — not the persisted profile — is the source of truth: read it
+    /// back after a connect (Fn shortcuts change these behind our back).
+    /// Best effort: a sleeping board keeps the persisted values.
+    /// </summary>
+    public async Task SyncSystemStateFromDeviceAsync()
+    {
+        if (Keyboard is not SinoWealthKeyboard { Features: var f } sino
+            || !f.HasFlag(KeyboardFeatures.Debounce)) return;
+        try
+        {
+            await _commandLock.WaitAsync();
+            SinoWealthKeyboard.SystemState state;
+            try { state = await sino.ReadSystemStateAsync(); }
+            finally { _commandLock.Release(); }
+
+            SleepTime = state.Sleep;
+            DebounceStep = state.Debounce;
+            SystemMode = state.Mode;
+            WinLock = state.WinLocked;
+            NotifyChanged();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[Studio] System state sync skipped: {ex.Message}");
+        }
     }
 
     /// <summary>Push the host clock to the keyboard's on-board RTC on demand.</summary>
@@ -94,7 +184,7 @@ public sealed partial class StudioSession
         bool had = KeyRemaps.Remove(keyIndex) | KeyMacroBinds.Remove(keyIndex);
         if (hidCode is null)
         {
-            if (had && KeyboardLayout.HidCodeFor(keyIndex) is byte own)
+            if (had && OwnCodeFor(keyIndex) is byte own)
                 cleared = [(keyIndex, own)];
         }
         else
@@ -135,6 +225,14 @@ public sealed partial class StudioSession
     /// (with LastError set) when the board didn't confirm — callers roll back
     /// whatever they changed first.
     /// </summary>
+    /// <summary>The HID code a key_index emits by default — restored to
+    /// CLEAR a remap (the radio re-assigns the key to its own code, so a
+    /// clear that cannot name the code cannot be sent). Resolved against
+    /// the ACTIVE deck: the F99's numbering differs from the AK980's, so
+    /// index 45 means J there and I here.</summary>
+    private byte? OwnCodeFor(int keyIndex) =>
+        PreviewRows.SelectMany(r => r).FirstOrDefault(k => k.KeyIndex == keyIndex)?.HidCode;
+
     public async Task<bool> PushRemapsAsync(IReadOnlyCollection<(int KeyIndex, byte OwnCode)>? cleared = null)
     {
         if (Keyboard is null || !Keyboard.Features.HasFlag(KeyboardFeatures.KeyRemap)) return false;
@@ -184,7 +282,7 @@ public sealed partial class StudioSession
         var current = KeyRemaps.Keys.Concat(KeyMacroBinds.Keys).ToHashSet();
         var cleared = _deviceRemapKeys
             .Where(k => !current.Contains(k))
-            .Select(k => (k, KeyboardLayout.HidCodeFor(k)))
+            .Select(k => (k, OwnCodeFor(k)))
             .Where(x => x.Item2 is not null)
             .Select(x => (x.k, x.Item2!.Value))
             .ToList();
@@ -198,7 +296,7 @@ public sealed partial class StudioSession
         // re-assigning it to its own hid code, so clearing must name them.
         var cleared = KeyRemaps.Keys.Concat(KeyMacroBinds.Keys)
             .Distinct()
-            .Select(k => (k, KeyboardLayout.HidCodeFor(k)))
+            .Select(k => (k, OwnCodeFor(k)))
             .Where(x => x.Item2 is not null)
             .Select(x => (x.k, x.Item2!.Value))
             .ToList();
@@ -247,7 +345,7 @@ public sealed partial class StudioSession
         foreach (var k in keys)
         {
             KeyMacroBinds.Remove(k);
-            if (KeyboardLayout.HidCodeFor(k) is byte own)
+            if (OwnCodeFor(k) is byte own)
                 (freed ??= []).Add((k, own));
         }
         if (!await PushMacrosAsync())

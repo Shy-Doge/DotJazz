@@ -100,16 +100,25 @@ internal static class CategoryCommand
 
     /// <summary>
     /// System settings page (FUN_00414290): byte 5 = apply marker,
-    /// byte 9 = fn_switch, byte 10 = sleep time, byte 12 = key response
-    /// time. Sleep and response level are the studio's knobs; fn_switch
-    /// rides along at 0 (the vendor reads it from its config file).
+    /// bytes 6..8 = the vendor's System-page checkboxes (disable Alt+Tab,
+    /// Alt+F4, Win), byte 9 = fn_switch (0 momentary / 1 toggle), byte 10 =
+    /// sleep time, byte 12 = key response time, magic 55 AA at 18/19. The
+    /// checkboxes ride this frame unchanged — the vendor fills them from
+    /// three GetCheck() calls in the same builder.
     /// </summary>
-    internal static byte[] BuildSystem(ResponseLevel level, SleepTime sleep)
+    internal static byte[] BuildSystem(
+        ResponseLevel level, SleepTime sleep,
+        bool disableAltTab = false, bool disableAltF4 = false,
+        bool disableWin = false, bool fnToggle = false)
     {
         var buf = new byte[65];
         buf[1] = 0x07;
         buf[2] = 0x10;
         buf[5] = 0x01;
+        buf[6] = (byte)(disableAltTab ? 1 : 0);
+        buf[7] = (byte)(disableAltF4  ? 1 : 0);
+        buf[8] = (byte)(disableWin    ? 1 : 0);
+        buf[9] = (byte)(fnToggle      ? 1 : 0);
         buf[10] = (byte)sleep;
         buf[12] = (byte)level;
         StampMagic(buf);

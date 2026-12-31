@@ -129,8 +129,10 @@ public sealed class KeyRemapTable
 
     private static void ValidateKeyIndex(int keyIndex)
     {
-        if (keyIndex < 1 || keyIndex > 123)
+        // 0 is valid for the SinoWealth matrix (Esc = led 0); the AK980's
+        // xml indices start at 1 but the table has 128 slots either way.
+        if (keyIndex < 0 || keyIndex > 123)
             throw new ArgumentOutOfRangeException(nameof(keyIndex),
-                $"key_index must be 1–123 (got {keyIndex}).");
+                $"key_index must be 0–123 (got {keyIndex}).");
     }
 }

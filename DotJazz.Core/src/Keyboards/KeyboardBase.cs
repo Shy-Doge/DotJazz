@@ -145,8 +145,13 @@ public abstract class AjazzKeyboard : IAjazzKeyboard
     public virtual Task SendCategoryTimeSyncAsync(DateTime now, CancellationToken ct = default)
         => SendCategoryAsync(Reports.CategoryCommand.BuildTimeSync(now), ct);
 
-    public virtual Task SendCategorySystemAsync(ResponseLevel level, SleepTime sleep, CancellationToken ct = default)
-        => SendCategoryAsync(Reports.CategoryCommand.BuildSystem(level, sleep), ct);
+    public virtual Task SendCategorySystemAsync(
+        ResponseLevel level, SleepTime sleep,
+        bool disableAltTab = false, bool disableAltF4 = false,
+        bool disableWin = false, bool fnToggle = false,
+        CancellationToken ct = default)
+        => SendCategoryAsync(Reports.CategoryCommand.BuildSystem(
+            level, sleep, disableAltTab, disableAltF4, disableWin, fnToggle), ct);
 
     /// <summary>Per-key assignment record (keymap table entry) for one
     /// light_index: type 02 key [mods, code] or 06 macro [slot, mode,

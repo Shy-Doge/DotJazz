@@ -46,6 +46,8 @@ internal static class SinoWealthCommand
     internal const int ConfigSize   = 128;
     internal const int PaletteSize  = 512;
     internal const int MatrixSize   = 512;
+    internal const int PerKeySize   = 384;   // three 126-byte planes, trailer at 0x17E
+    internal const int PerKeyLeds   = 126;
     internal const int MacroMaxSize = 4096;
     internal const int MacroRadioBlock = 512;
     internal const int MaxMacros    = 32;
@@ -60,6 +62,16 @@ internal static class SinoWealthCommand
     private const int PaletteTrailer   = 0x1FA;
     private const int MatrixTrailer    = 0x1FE;
     private const int Colorful         = 7;
+
+    // System fields (docs/sino-protocol.md). Debounce and sleep are
+    // binary-derived AND cross-checked on a real F87 Pro; the ‡ ones are
+    // binary-derived only — never yet seen change behaviour on hardware.
+    internal const int CfgDebounce    = 0x03;   // 0–4 → 1–5 ms
+    internal const int CfgWinLock     = 0x0F;   // ‡ nonzero = Win key locked
+    internal const int CfgSleep       = 0x18;   // 30-second units, 0 = never
+    internal const int CfgSystemMode  = 0x1B;   // ‡ 0 Win 1 Android 2 Mac 3 iOS
+    internal const int CfgResetFlag   = 0x38;   // ‡ write FF FF → factory reset
+    internal const int CfgPerKeyBrightness = 0x75; // ‡ self-define brightness 0–4 (colour group 0)
 
     /// <summary>Vendor effects that ignore the colour byte (fixed-rainbow ones).</summary>
     private static bool UsesColor(byte effectId)
@@ -87,6 +99,9 @@ internal static class SinoWealthCommand
         // Brightness: the family exposes five steps (0 %..100 %); the repo's
         // "full" sixth step collapses onto the top one.
         byte bri = (byte)Math.Min((int)rgb.Brightness, 4);
+        // Self-define has its own brightness byte ‡ (config 0x75, colour group 0)
+        // — the per-effect pair below exists too but the firmware reads this one.
+        if (id == 0x15) config[CfgPerKeyBrightness] = bri;
         if (Reversible(id) && rgb.Direction == Direction.RightToLeft)
             bri |= 0x80;
 
@@ -263,5 +278,53 @@ internal static class SinoWealthCommand
     {
         palette[PaletteTrailer] = TrailerLo;
         palette[PaletteTrailer + 1] = TrailerHi;
+    }
+
+    // ── Per-key colours (self-define) ──────────────────────────────────────
+    //
+    // Three planes of 126 bytes — red at 0x000, green at 0x07E, blue at
+    // 0x0FC — indexed by the key's matrix number (KB.ini's K# led index,
+    // the same numbering as the key matrix). Board shows the planes when
+    // config effect = 0x15 and the 0x09 flag is set. A real board answers
+    // reads 27-packets-short: the unused end and the trailer are simply
+    // left out, so reads arrive zero-tailed and writes re-seal.
+
+    private const int PerKeyGreen   = 0x07E;
+    private const int PerKeyBlue    = 0x0FC;
+    private const int PerKeyTrailer = 0x17E;
+
+    /// <summary>led → packed 0xRRGGBB (absent = off) into a fresh block.</summary>
+    internal static byte[] BuildPerKeyPlane(IReadOnlyDictionary<int, int> colors)
+    {
+        var block = new byte[PerKeySize];
+        foreach (var (led, rgb) in colors)
+        {
+            if (led is < 0 or >= PerKeyLeds) continue;
+            block[led] = (byte)(rgb >> 16);
+            block[PerKeyGreen + led] = (byte)(rgb >> 8);
+            block[PerKeyBlue + led] = (byte)rgb;
+        }
+        SealPerKey(block);
+        return block;
+    }
+
+    /// <summary>Block → led → packed 0xRRGGBB, black keys skipped.</summary>
+    internal static Dictionary<int, int> ParsePerKeyPlane(byte[] block)
+    {
+        var colors = new Dictionary<int, int>();
+        if (block.Length < PerKeyBlue + PerKeyLeds)
+            throw new ArgumentException("Per-key block too short — bad read.");
+        for (int led = 0; led < PerKeyLeds; led++)
+        {
+            int r = block[led], g = block[PerKeyGreen + led], b = block[PerKeyBlue + led];
+            if ((r | g | b) != 0) colors[led] = (r << 16) | (g << 8) | b;
+        }
+        return colors;
+    }
+
+    internal static void SealPerKey(byte[] block)
+    {
+        block[PerKeyTrailer] = TrailerLo;
+        block[PerKeyTrailer + 1] = TrailerHi;
     }
 }

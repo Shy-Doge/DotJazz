@@ -49,14 +49,19 @@ public sealed class KeyboardCommands
         await proto.SaveAsync(ct);
     }
 
-    public async Task SendResponseLevelAsync(ResponseLevel level, SleepTime sleep, CancellationToken ct = default)
+    public async Task SendResponseLevelAsync(
+        ResponseLevel level, SleepTime sleep,
+        bool disableAltTab = false, bool disableAltF4 = false,
+        bool disableWin = false, bool fnToggle = false,
+        CancellationToken ct = default)
     {
         if (!_keyboard.Features.HasFlag(KeyboardFeatures.ResponseLevel))
             throw new NotSupportedException($"No ResponseLevel implementation for {_keyboard.Kind.Type.Name}");
 
         if (_keyboard.UseCategoryProtocol)
         {
-            await _keyboard.SendCategorySystemAsync(level, sleep, ct);
+            await _keyboard.SendCategorySystemAsync(
+                level, sleep, disableAltTab, disableAltF4, disableWin, fnToggle, ct);
             return;
         }
 
@@ -67,7 +72,8 @@ public sealed class KeyboardCommands
             byte9: ResponseLevelCommand.CmdByte9,
             byte3: ResponseLevelCommand.CmdByte3,
             ct: ct);
-        await proto.WriteAsync(ResponseLevelCommand.BuildPayload(level, sleep), ct);
+        await proto.WriteAsync(ResponseLevelCommand.BuildPayload(
+            level, sleep, disableAltTab, disableAltF4, disableWin, fnToggle), ct);
         await proto.SaveAsync(ct);
     }
 

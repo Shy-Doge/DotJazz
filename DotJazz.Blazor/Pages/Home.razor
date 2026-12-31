@@ -10,10 +10,11 @@
 
 @* Page accent: Ajazz brand red while disconnected; the selected effect color
    once connected (effects with no single color keep the brand red).
-   Later :root rules win over app.css, so this overrides the defaults. *@
-<style id="theme-vars">
-    :root{ --steel:@Session.ThemeAccent; --steel-dim:@Session.ThemeAccentDim; --accent:@Session.ThemeAccent; }
-</style>
+   Later :root rules win over app.css, so this overrides the defaults.
+   One expression, kept on one line: the color-drag pump (DotJazzTheme.apply)
+   updates this element's text node in place, and that only stays coherent
+   while it holds exactly one text node. *@
+<style id="theme-vars">@Session.ThemeVars</style>
 
 <header>
     <div class="brand">
@@ -73,6 +74,7 @@
             else
             {
                 <KeyboardPreview Class="@($"{Session.EffectPreviewClass} {Session.DirectionClass}")" Style="@Session.EffectPreviewStyle"
+                                 Rows="@Session.PreviewRows" KeyStyle="@SelfDefineKeyStyle"
                                  Remappable="@Session.IsConnected" IsRemapped="KeyIsRemapped"
                                  Tip="KeyTooltip" OnKeyClick="OnKeyClicked" />
             }

@@ -1,4 +1,5 @@
 using DotJazz.Core;
+using DotJazz.Core.Enums;
 using DotJazz.Core.Keyboards;
 using DotJazz.Core.Utils;
 using Xunit;
@@ -160,5 +161,59 @@ public class StandardProtocolTests
 
         Assert.Equal(1, stream.ControlWrites(0x02));
         Assert.Equal(1.0, progress, precision: 3);
+    }
+
+    // Wired system payload (0x17 DATA): vendor FUN_00414020 fills report
+    // bytes[2..5] with the System-page checkboxes + fn switch before the
+    // level/sleep pair. Zeros must stay zero for callers that don't pass them.
+    [Fact]
+    public void ResponseLevelPayload_DefaultsKeepTogglesOff()
+    {
+        var p = Reports.ResponseLevelCommand.BuildPayload(ResponseLevel.Level3, SleepTime.ThirtyMinutes);
+
+        Assert.Equal(0x01, p[2]);
+        for (int i = 3; i <= 6; i++) Assert.Equal(0, p[i]);
+        Assert.Equal((byte)ResponseLevel.Level3, p[7]);
+        Assert.Equal((byte)SleepTime.ThirtyMinutes, p[9]);
+        Assert.Equal(0xAA, p[63]); Assert.Equal(0x55, p[64]);
+    }
+
+    [Fact]
+    public void ResponseLevelPayload_TogglesAndFn_RideBeforeLevelAndSleep()
+    {
+        var p = Reports.ResponseLevelCommand.BuildPayload(
+            ResponseLevel.Level1, SleepTime.OneMinute,
+            disableAltTab: false, disableAltF4: true,
+            disableWin: true, fnToggle: true);
+
+        Assert.Equal(0, p[3]);    // Alt+Tab normal
+        Assert.Equal(1, p[4]);    // Alt+F4 disabled
+        Assert.Equal(1, p[5]);    // Win disabled
+        Assert.Equal(1, p[6]);    // fn toggle
+        Assert.Equal((byte)ResponseLevel.Level1, p[7]);
+        Assert.Equal((byte)SleepTime.OneMinute, p[9]);
+    }
+
+    // Standard RGB DATA (FUN_0042b0a0): the vendor's `colorful` column —
+    // the "RGB colour" behind the vendor's rainbow (Rolling + colourful).
+    [Fact]
+    public void RgbPayload_Standard_RainbowSetsColorfulByte()
+    {
+        var rgb = new RgbConfig { Effect = Effect.Rolling, Color = Color.Rainbow };
+        var p = Reports.RgbCommand.BuildPayload(rgb);
+
+        Assert.Equal(0x01, p[9]);                 // colourful flag
+        Assert.Equal(11, p[1]);                   // effect still Rolling
+        Assert.Equal(0xAA, p[15]); Assert.Equal(0x55, p[16]);
+    }
+
+    [Fact]
+    public void RgbPayload_Standard_PlainColor_LeavesColorfulClear()
+    {
+        var rgb = new RgbConfig { Effect = Effect.Rolling, Color = Color.Parse("#3366cc") };
+        var p = Reports.RgbCommand.BuildPayload(rgb);
+
+        Assert.Equal(0, p[9]);
+        Assert.Equal(0x33, p[2]); Assert.Equal(0x66, p[3]); Assert.Equal(0xcc, p[4]);
     }
 }

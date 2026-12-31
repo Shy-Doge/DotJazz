@@ -1,3 +1,4 @@
+using DotJazz.Core.Enums;
 using DotJazz.Core.Hid;
 using DotJazz.Core.Reports;
 using DotJazz.Core.Utils;
@@ -133,6 +134,13 @@ public abstract class SinoWealthKeyboard : AjazzKeyboard
     protected Task WriteMatrixLayerAsync(int layer, byte[] matrix, CancellationToken ct)
         => WriteBlockAsync(WriteMatrixCmd, layer, matrix, ct);
 
+    // Per-key colour block (colour group 0). Reads may arrive short of the
+    // 5A A5 trailer on real boards (docs/sino-protocol.md).
+    protected Task<byte[]> ReadPerKeyColorsAsync(int group, CancellationToken ct)
+        => ReadBlockAsync(ReadPerKeyCmd, group, SinoWealthCommand.PerKeySize, ct);
+    protected Task WritePerKeyColorsAsync(int group, byte[] block, CancellationToken ct)
+        => WriteBlockAsync(WritePerKeyCmd, group, block, ct);
+
     // Wired and radio number the block commands differently (wired reads set
     // bit 7, radio reads set bit 6; matrix write is 0x03 wired but 0x01
     // radio) — the concrete transport maps them.
@@ -142,8 +150,98 @@ public abstract class SinoWealthKeyboard : AjazzKeyboard
     protected abstract byte WritePaletteCmd{ get; }
     protected abstract byte ReadMatrixCmd  { get; }
     protected abstract byte WriteMatrixCmd { get; }
+    protected abstract byte ReadPerKeyCmd  { get; }
+    protected abstract byte WritePerKeyCmd { get; }
 
     // ── Features ────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Read → validate → patch → seal → write the config block: the single
+    /// path every system setting takes, mirroring the vendor (which also
+    /// re-reads the config immediately before writing it). The model gate
+    /// runs first: same shared USB id, same block layout guess.
+    /// </summary>
+    private async Task UpdateConfigAsync(Action<byte[]> patch, CancellationToken ct)
+    {
+        await CheckModelAsync(ct);
+        var cfg = await ReadConfigAsync(ct);
+        if (!SinoWealthCommand.ConfigLooksValid(cfg))
+            throw new IOException("Keyboard returned an invalid config block — refusing to write it back.");
+        patch(cfg);
+        SinoWealthCommand.SealConfig(cfg);
+        await WriteConfigAsync(cfg, ct);
+    }
+
+    /// <summary>System settings as the board currently has them.</summary>
+    public readonly record struct SystemState(SleepTime Sleep, int Debounce, SystemMode Mode, bool WinLocked);
+
+    /// <summary>
+    /// Read the live system settings from the config block — the board is
+    /// the source of truth here (Fn shortcuts change these behind any
+    /// app's back). Unreadable fields keep the provided default.
+    /// </summary>
+    public async Task<SystemState> ReadSystemStateAsync(CancellationToken ct = default)
+    {
+        var cfg = await ReadConfigAsync(ct);
+        if (!SinoWealthCommand.ConfigLooksValid(cfg))
+            throw new IOException("Keyboard returned an invalid config block.");
+
+        var units = cfg[SinoWealthCommand.CfgSleep];
+        // 30-second units → the four studio steps, nearest first: the exact
+        // values are 0/2/10/60, but Fn-shortcut or vendor-set values between
+        // them must still render sensibly.
+        var sleep = units switch
+        {
+            0 => SleepTime.Never,
+            <= 6 => SleepTime.OneMinute,
+            <= 35 => SleepTime.FiveMinutes,
+            _ => SleepTime.ThirtyMinutes,
+        };
+        return new SystemState(
+            sleep,
+            Math.Min((int)cfg[SinoWealthCommand.CfgDebounce], 4),
+            Enum.IsDefined((SystemMode)cfg[SinoWealthCommand.CfgSystemMode])
+                ? (SystemMode)cfg[SinoWealthCommand.CfgSystemMode] : SystemMode.Windows,
+            cfg[SinoWealthCommand.CfgWinLock] != 0);
+    }
+
+    /// <summary>Write every system field the studio owns in ONE
+    /// read-modify-write of the config block.</summary>
+    public Task WriteSystemSettingsAsync(
+        SleepTime sleep, int debounce, SystemMode mode, bool winLocked,
+        CancellationToken ct = default)
+    {
+        if (debounce is < 0 or > 4) throw new ArgumentOutOfRangeException(nameof(debounce));
+        byte units = sleep switch
+        {
+            SleepTime.Never         => 0,
+            SleepTime.OneMinute     => 2,
+            SleepTime.FiveMinutes   => 10,
+            SleepTime.ThirtyMinutes => 60,
+            _ => 0,
+        };
+        return UpdateConfigAsync(cfg =>
+        {
+            cfg[SinoWealthCommand.CfgSleep] = units;
+            cfg[SinoWealthCommand.CfgDebounce] = (byte)debounce;
+            cfg[SinoWealthCommand.CfgSystemMode] = (byte)mode;
+            cfg[SinoWealthCommand.CfgWinLock] = (byte)(winLocked ? 1 : 0);
+        }, ct);
+    }
+
+    /// <summary>
+    /// Factory reset (‡ unverified): the OEM app's reset button ends up
+    /// writing FF FF over config bytes 0x38/0x39 (marcoslor's binary notes;
+    /// a real board additionally showed 80 FF there). Destructive — UI must
+    /// confirm first.
+    /// </summary>
+    public Task FactoryResetAsync(CancellationToken ct = default)
+        => UpdateConfigAsync(cfg =>
+        {
+            cfg[SinoWealthCommand.CfgResetFlag] = 0xFF;
+            cfg[SinoWealthCommand.CfgResetFlag + 1] = 0xFF;
+        }, ct);
+
     public override async Task SendSinoRgbAsync(RgbConfig rgb, CancellationToken ct = default)
     {
         await CheckModelAsync(ct);
@@ -159,6 +257,27 @@ public abstract class SinoWealthKeyboard : AjazzKeyboard
 
         await WriteConfigAsync(cfg, ct);
         await WritePaletteAsync(palette, ct);
+
+        // The vendor's apply order ends with the per-key planes (self-define
+        // mode replaces the palette as the colour source).
+        if (rgb.Effect == Effect.SelfDefine && rgb.PerKey is { } plane)
+            await WritePerKeyColorsAsync(0, plane, ct);
+    }
+
+    // ── Self-define (per-key colours) ──────────────────────────────────────
+
+    /// <summary>led index → packed 0xRRGGBB into the family's 384-byte
+    /// three-plane block (public surface over SinoWealthCommand).</summary>
+    public static byte[] BuildSelfDefinePlane(IReadOnlyDictionary<int, int> colors)
+        => SinoWealthCommand.BuildPerKeyPlane(colors);
+
+    /// <summary>The colours the board currently holds (black keys absent).
+    /// A sleeping board throws; the paint state then stays as persisted.</summary>
+    public async Task<Dictionary<int, int>> ReadSelfDefineColorsAsync(CancellationToken ct = default)
+    {
+        await CheckModelAsync(ct);
+        var block = await ReadPerKeyColorsAsync(0, ct);
+        return SinoWealthCommand.ParsePerKeyPlane(block);
     }
 
     public override async Task SendSinoKeyRemapAsync(

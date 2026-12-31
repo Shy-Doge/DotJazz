@@ -36,7 +36,10 @@ public sealed class AulaF99Wireless : SinoWealthKeyboard
     // ── Capabilities ────────────────────────────────────────────────────────
     public override KeyboardFeatures Features =>
         KeyboardFeatures.Rgb | KeyboardFeatures.KeyRemap |
-        KeyboardFeatures.Macros | KeyboardFeatures.Battery;
+        KeyboardFeatures.Macros | KeyboardFeatures.Battery |
+        KeyboardFeatures.SleepTimer | KeyboardFeatures.Debounce |
+        KeyboardFeatures.SystemMode | KeyboardFeatures.WinLock |
+        KeyboardFeatures.FactoryReset;
 
     // ── Model identity (KB.ini Psd, wireless answer; cable variant is 00 9A
     // — see AulaF99) ────────────────────────────────────────────────────────
@@ -51,6 +54,8 @@ public sealed class AulaF99Wireless : SinoWealthKeyboard
     protected override byte WritePaletteCmd => 0x09;
     protected override byte ReadMatrixCmd   => 0x41;
     protected override byte WriteMatrixCmd  => 0x01;
+    protected override byte ReadPerKeyCmd   => 0x42;
+    protected override byte WritePerKeyCmd  => 0x02;
 
     protected override Task<byte[]> ReadBlockAsync(byte readCmd, int arg, int size, CancellationToken ct)
         => _proto.ReadBlockAsync(readCmd, arg, size, ct);

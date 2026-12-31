@@ -58,6 +58,9 @@ public class RegistryProbeTests
 
         protected override byte[] ExpectedPsd { get; } = expected;
 
+        protected override byte ReadPerKeyCmd => 0x42;
+        protected override byte WritePerKeyCmd => 0x02;
+
         protected override Task<byte[]> ReadModelAsync(CancellationToken ct)
         {
             Probes++;

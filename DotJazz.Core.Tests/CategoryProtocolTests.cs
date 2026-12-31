@@ -1,4 +1,5 @@
 using DotJazz.Core;
+using DotJazz.Core.Enums;
 using DotJazz.Core.Keyboards;
 using DotJazz.Core.Utils;
 using Xunit;
@@ -82,5 +83,36 @@ public class CategoryProtocolTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => kb.SendCategoryRgbAsync(new RgbConfig(), cts.Token));
+    }
+
+    // System page (vendor FUN_00414290): sleep/response keep their slots;
+    // the three OS-shortcut checkboxes and the fn switch fill bytes 6..9.
+    [Fact]
+    public void BuildSystem_WithoutToggles_LeavesThemCleared()
+    {
+        var f = Reports.CategoryCommand.BuildSystem(ResponseLevel.Level2, SleepTime.FiveMinutes);
+
+        Assert.Equal(0x07, f[1]);
+        Assert.Equal(0x10, f[2]);
+        Assert.Equal(0x01, f[5]);
+        Assert.Equal(0, f[6]); Assert.Equal(0, f[7]);
+        Assert.Equal(0, f[8]); Assert.Equal(0, f[9]);
+        Assert.Equal((byte)SleepTime.FiveMinutes, f[10]);
+        Assert.Equal((byte)ResponseLevel.Level2, f[12]);
+        Assert.Equal(0xAA, f[18]); Assert.Equal(0x55, f[19]);
+    }
+
+    [Fact]
+    public void BuildSystem_TogglesAndFn_LandOnTheirVendorBytes()
+    {
+        var f = Reports.CategoryCommand.BuildSystem(
+            ResponseLevel.Level1, SleepTime.Never,
+            disableAltTab: true, disableAltF4: false,
+            disableWin: true, fnToggle: true);
+
+        Assert.Equal(1, f[6]);   // disable Alt+Tab
+        Assert.Equal(0, f[7]);   // Alt+F4 stays normal
+        Assert.Equal(1, f[8]);   // disable Win
+        Assert.Equal(1, f[9]);   // fn behaves as a toggle
     }
 }

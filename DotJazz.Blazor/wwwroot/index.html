@@ -113,14 +113,33 @@ SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3554", TAG+="uaccess"</pre>
           document.documentElement.classList.toggle('light', !!on);
         },
         apply: function (steel, steelDim, keyColor, glowColor, hexLabel) {
-          var el = document.getElementById('theme-vars');
-          if (el) el.textContent = ':root{ --steel:' + steel + '; --steel-dim:' + steelDim + '; --accent:' + steel + '; }';
+          // Edit the existing text node in place rather than replacing it.
+          // #theme-vars / #hex-label are rendered by Blazor from a single
+          // expression each, so their only child is the text node Blazor
+          // tracks; setting textContent= would drop that node and every
+          // later Blazor render would update the orphaned copy, leaving the
+          // page stuck on the last dragged colour. nodeValue keeps the
+          // reference valid AND fires the #theme-vars MutationObserver that
+          // drives the favicon.
+          setText(document.getElementById('theme-vars'),
+            ':root{ --steel:' + steel + '; --steel-dim:' + steelDim + '; --accent:' + steel + '; }');
           var kb = document.getElementById('keyboard');
           if (kb) { kb.style.setProperty('--key-color', keyColor); kb.style.setProperty('--key-glow-color', glowColor); }
-          var lbl = document.getElementById('hex-label');
-          if (lbl) lbl.textContent = hexLabel;
+          setText(document.getElementById('hex-label'), hexLabel);
         }
       };
+      function setText(el, text) {
+        if (!el) return;
+        // Blazor wraps a dynamic expression in marker comments, so the real
+        // text node is usually the only TEXT child between comment nodes.
+        // Update it in place (keeping Blazor's reference valid); only if the
+        // shape is unexpected do we rebuild, which Blazor resyncs next render.
+        var t = null, found = false;
+        for (var c = el.firstChild; c; c = c.nextSibling) {
+          if (c.nodeType === 3) { if (found) { el.textContent = text; return; } t = c; found = true; }
+        }
+        if (found) t.nodeValue = text; else el.textContent = text;
+      }
 
       // The tab icon follows the accent, the way the header mark and the :root
       // variables already do.

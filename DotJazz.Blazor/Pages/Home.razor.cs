@@ -109,6 +109,17 @@ public partial class Home
         Session.Rgb.Direction = s.Direction == 1 ? Direction.RightToLeft : Direction.LeftToRight;
         Session.ResponseLevel = (ResponseLevel)Math.Clamp(s.ResponseLevel, 1, 5);
         if (Enum.IsDefined((SleepTime)s.SleepTime)) Session.SleepTime = (SleepTime)s.SleepTime;
+        Session.DebounceStep = Math.Clamp(s.DebounceStep, 0, 4);
+        Session.FnToggle = s.FnToggle;
+        Session.DisableWin = s.DisableWin;
+        Session.DisableAltTab = s.DisableAltTab;
+        Session.DisableAltF4 = s.DisableAltF4;
+        if (Enum.IsDefined((SystemMode)s.SystemMode)) Session.SystemMode = (SystemMode)s.SystemMode;
+        Session.WinLock = s.WinLock;
+        Session.DraftRainbow = s.Rainbow;
+        Session.SelfDefineColors.Clear();
+        foreach (var (led, rgb) in s.SelfDefine) Session.SelfDefineColors[led] = rgb;
+        Session.SyncRgbFromDraft();
         Session.KeyRemaps.Clear();
         foreach (var (idx, code) in s.Remaps) Session.KeyRemaps[idx] = code;
         for (int i = 0; i < StudioSession.KeyboardMacroSlots; i++)
@@ -149,6 +160,15 @@ public partial class Home
         Direction = (int)Session.Rgb.Direction,
         ResponseLevel = (int)Session.ResponseLevel,
         SleepTime = (int)Session.SleepTime,
+        DebounceStep = Session.DebounceStep,
+        FnToggle = Session.FnToggle,
+        DisableWin = Session.DisableWin,
+        DisableAltTab = Session.DisableAltTab,
+        DisableAltF4 = Session.DisableAltF4,
+        SystemMode = (int)Session.SystemMode,
+        WinLock = Session.WinLock,
+        Rainbow = Session.DraftRainbow,
+        SelfDefine = new Dictionary<int, int>(Session.SelfDefineColors),
         Remaps = new(Session.KeyRemaps),
         Macros = [.. Session.KeyboardMacros],
         MacroBinds = Session.KeyMacroBinds.ToDictionary(
@@ -351,10 +371,33 @@ public partial class Home
     }
 
     // ---- Remap modal ----
+    // Self-define preview: each key carries its painted colour inline (the
+    // nearest --key-color wins over the deck default); unpainted keys show
+    // dark — off is a state the board really has.
+    private string? SelfDefineKeyStyle(KeyDef key)
+    {
+        if (Session.DraftEffect != Effect.SelfDefine || key.KeyIndex is not int led) return null;
+        if (Session.SelfDefineColors.TryGetValue(led, out var rgb))
+        {
+            var hex = $"#{rgb:x6}";
+            return $";--key-color:{hex};--key-glow-color:{StudioSession.ToRgba(hex, Session.Glow)}";
+        }
+        return ";--key-color:#0c0d10;--key-glow-color:rgba(0,0,0,0)";
+    }
+
     private void OnKeyClicked(KeyDef key)
     {
         Session.EffectMenuOpen = false;   // board clicks are outside the sidebar backdrop
         if (!Session.IsConnected) return;
+
+        // Self-define turns the deck into the paint canvas: a click lays the
+        // picker colour on that key (black = off). No remap modal.
+        if (Session.DraftEffect == Effect.SelfDefine && key.KeyIndex is int led)
+        {
+            Session.PaintSelfDefineKey(led, Session.PickedRgb);
+            return;
+        }
+
         _remapTarget = key;
         _remapSearch = "";
         if (key.KeyIndex is int idx && Session.KeyMacroBinds.TryGetValue(idx, out var mb))

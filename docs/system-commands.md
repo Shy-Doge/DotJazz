@@ -15,12 +15,24 @@ DATA payload (65-byte buffer offsets):
 
 ```
 buf[2]  = 0x01
+buf[3]  = 1 → disable Alt+Tab   ┐
+buf[4]  = 1 → disable Alt+F4    │ vendor System-page checkboxes
+buf[5]  = 1 → disable Win key   ┘
+buf[6]  = fn switch (0 momentary, 1 toggle)
 buf[7]  = response level   (1–5)
 buf[9]  = sleep timer      (0–3)
 buf[63] = 0xAA
 buf[64] = 0x55
 rest    = 0x00
 ```
+
+Bytes 3..6 come from the vendor binary (Ghidra `FUN_00414020`: three
+`GetCheck` results + the `fn_switch` config value land there right before
+the level/sleep pair). Note the vendor's own DB key names are swapped
+relative to the wire: its builder writes the DB `sleep_time` value into
+the byte the captures prove is the **response level** slot, and vice
+versa. The captures rule; the bytes above describe what the firmware
+does, not what the vendor's SQLite calls it.
 
 ### Response level (input latency / debounce)
 
@@ -134,7 +146,16 @@ Known frame set (`CategoryCommand`):
 ```
 05 10  RGB apply: 4=effect code (1..19, 20=LED off), 5..7=color,
        12=colorful, 13=brightness, 14=speed (0=slowest), 15=direction
-07 10  system:    9=fn switch, 10=sleep time, 12=key response time
+07 10  system:    6=disable Alt+Tab, 7=disable Alt+F4, 8=disable Win,
+       9=fn switch, 10=sleep time, 12=key response time
+       (6..9 = the vendor's System-page checkboxes + fn behaviour,
+       Ghidra FUN_00414290 — same builder we already copy.
+       FIELD REPORT, AK980 Pro over 2.4 G: 7 (Alt+F4) and 8 (Win) take
+       effect; 6 (Alt+Tab) and 9 (fn switch) did nothing on the user's
+       board. The bytes are byte-for-byte the vendor's, and 7/8 landing
+       right rules out an off-by-one, so this is firmware scope on the
+       receiver, not a mapping error. Left wired exactly as the vendor
+       does; do not "fix" the offsets.)
 0C 10  time sync: 7=year-2000, 8=month, 9=day, 10=h, 11=m, 12=s, 14=weekday
 03 04  per-key assignment: 3=light_index, 4=record type — 02 key
        (5=modifier bits, 6=target HID code; restore default = assign the

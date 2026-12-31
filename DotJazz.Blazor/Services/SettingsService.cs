@@ -27,6 +27,20 @@ public sealed class SettingsService
         public int Direction { get; set; }
         public int ResponseLevel { get; set; } = 1;
         public int SleepTime { get; set; }
+        // System-tab extras (see StudioSession). Old blobs without these
+        // fields simply restore the defaults.
+        public int DebounceStep { get; set; } = 1;
+        public bool FnToggle { get; set; }
+        public bool DisableWin { get; set; }
+        public bool DisableAltTab { get; set; }
+        public bool DisableAltF4 { get; set; }
+        public int SystemMode { get; set; }
+        public bool WinLock { get; set; }
+        // RGB draft extras: the Rainbow swatch and the self-define paint
+        // (led → packed 0xRRGGBB). The board re-syncs the paint on connect;
+        // the blob just makes the picker show it meanwhile.
+        public bool Rainbow { get; set; }
+        public Dictionary<int, int> SelfDefine { get; set; } = [];
         public Dictionary<int, byte> Remaps { get; set; } = new();
 
         /// <summary>Keyboard macro slots (index = slot 0..9, null = empty).

@@ -112,16 +112,30 @@ Implemented in `SinoWealthCommand`.
 
 **Config (128 B)** — read, modify, write back whole; trailer `5A A5` at
 `0x7E`. Fields we own: `0x09` self-define flag, `0x0A` effect id (0 = off,
-`0x15` = self-define), `0x18` sleep (30-second units), and per-effect
-`0x3A+2(n−1)` = brightness 0–4 (bit 7 reverses effects 11/15/16) and
-`0x3B+2(n−1)` = speed 0–4 (high nibble, **4 = fastest**) | palette slot
-(0–6, or 7 = "colourful" random hue). Everything else is written back
-untouched.
+`0x15` = self-define), `0x18` sleep (30-second units, 0 = never),
+`0x03` debounce (0–4 → 1–5 ms), the System-page fields
+`0x0F` Win lock, `0x1B` host system (0 Windows, 1 Android, 2 Mac, 3 iOS)
+— both **binary-derived only, never confirmed on hardware** — and
+per-effect `0x3A+2(n−1)` = brightness 0–4 (bit 7 reverses effects 11/15/16)
+and `0x3B+2(n−1)` = speed 0–4 (high nibble, **4 = fastest**) | palette slot
+(0–6, or 7 = "colourful" random hue). Factory reset = write `FF FF` over
+`0x38/0x39` (again binary-derived: that is where the OEM app's reset
+button ends up; one real board additionally carried `80 FF` there).
+Everything else is written back untouched.
 
 **Palette (512 B)** — seven RGB colours per effect: effect *n*, slot *s* at
 `21n + 3s`. Trailer `5A A5` at `0x1FA`. We write the user's colour into the
 configured effect's slot 0 and select slot 0; `rainbow` selects slot 7
 instead.
+
+**Per-key colours (384 B)** — shown when effect `0x15` and config `0x09 = 1`.
+Three planes of 126 bytes indexed by the same matrix number as the key
+matrix: red `0x000`, green `0x07E`, blue `0x0FC`; the rest zero, trailer
+`5A A5` at `0x17E`. Reads come back short (27 of 28 packets — the unused
+end and trailer are simply left out, like the matrix's 36 of 37); writes
+re-seal. The studio's Self-define paints this block straight from the
+keyboard preview. Its brightness is its own config byte, `0x75 + colour
+group` (0–4), which `ApplyRgb` sets alongside the effect.
 
 **Matrix (512 B/layer)** — 4-byte records indexed by the matrix/light
 number (the `KB.ini [KEY]` last column; on the F99 the `Esc` is 0, `Tab` 2,
@@ -173,7 +187,7 @@ names map like this (`GetEffectCode(…, SinoWealth)`):
 | 15 | Rotating windmill | `Windmill` |
 | 16 | Colorful waterfall | `Waterfall` |
 | 17 | Blossoming | `Blossoming` |
-| 21 | Self-define | (per-key colours — not implemented) |
+| 21 | Self-define | per-key colours: config `0x09 = 1` + the 384-byte block (see below) |
 
 Brightness: the family has five steps (0–4 = 0…100 %); the repo's sixth
 ("full") collapses onto the top. Speed is inverted relative to the repo

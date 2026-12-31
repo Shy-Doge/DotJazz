@@ -21,6 +21,14 @@ public partial class KeyboardPreview
     /// <summary>Hover text ("Key" / "Key → target").</summary>
     [Parameter, EditorRequired] public Func<KeyDef, string> Tip { get; set; } = default!;
     [Parameter] public EventCallback<KeyDef> OnKeyClick { get; set; }
+    /// <summary>The deck to render — defaults to the generic full-size
+    /// layout; the F99 passes its true geometry and numbering.</summary>
+    [Parameter] public List<List<KeyDef>>? Rows { get; set; }
+    /// <summary>Extra inline style per key (self-define paints its colours
+    /// this way), appended to the fx custom properties.</summary>
+    [Parameter] public Func<KeyDef, string?>? KeyStyle { get; set; }
+
+    private List<List<KeyDef>> ActiveRows => Rows ?? KeyboardLayout.Rows;
 
     // Per-key hue offset so the spectrum reads as ONE rainbow across the
     // board instead of an identical rainbow on every key. Based on the key's
@@ -35,9 +43,24 @@ public partial class KeyboardPreview
         return 1;
     }
 
-    // Widest row, in key units — used to place the board's centre.
-    private static readonly double BoardWidthUnits =
-        KeyboardLayout.Rows.Select(r => r.Sum(WidthUnits)).DefaultIfEmpty(1).Max();
+    // Widest row, in key units — used to place the board's centre. Cached:
+    // stable for the lifetime of the deck a caller shows.
+    private double? _boardWidthUnits;
+    private List<List<KeyDef>>? _boardWidthSource;
+    private double BoardWidthUnits
+    {
+        get
+        {
+            // Cached per deck — but the deck can change when a different
+            // model connects on the same component instance.
+            if (_boardWidthUnits is null || !ReferenceEquals(_boardWidthSource, Rows))
+            {
+                _boardWidthSource = Rows;
+                _boardWidthUnits = ActiveRows.Select(r => r.Sum(WidthUnits)).DefaultIfEmpty(1).Max();
+            }
+            return _boardWidthUnits.Value;
+        }
+    }
 
     // Stable per-key 0…1. Rain and glitter need randomness that survives a
     // re-render, otherwise every colour change re-shuffles the board.
@@ -79,13 +102,13 @@ public partial class KeyboardPreview
     // *between* keys, but not a physical x: rows with different key counts put the
     // same --fx-x at different places on the deck. Falling needs the real thing and
     // measures it with getBoundingClientRect.
-    private static string KeyFxStyle(List<KeyDef> row, int col, int rowIdx)
+    private string KeyFxStyle(List<KeyDef> row, int col, int rowIdx)
     {
         double x = 0;
         for (int j = 0; j < col; j++) x += WidthUnits(row[j]);
 
         double dx = x + WidthUnits(row[col]) / 2 - BoardWidthUnits / 2;
-        double dy = rowIdx - (KeyboardLayout.Rows.Count - 1) / 2.0;
+        double dy = rowIdx - (ActiveRows.Count - 1) / 2.0;
         double hue = -(x * 24 + rowIdx * 12);   // ~20 units wide → ~1.3 spectra across the board
 
         return FormattableString.Invariant(
