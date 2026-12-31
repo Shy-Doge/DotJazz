@@ -73,9 +73,13 @@ public partial class Home
     // same arrangement as the theme above.
     private string _bg = "koi";
     private int _fish = 5;
+    private string _motion = "auto";
 
     private static readonly (string Label, string Value)[] Backdrops =
         [("Koi pond", "koi"), ("Grid", "grid"), ("Off", "off")];
+
+    private static readonly (string Label, string Value)[] MotionModes =
+        [("Auto", "auto"), ("Full", "full"), ("Reduced", "reduced")];
 
     private async Task SetBackground(string bg)
     {
@@ -92,6 +96,15 @@ public partial class Home
     {
         _fish = Math.Clamp(n, 2, 14);
         await JS.InvokeVoidAsync("DotJazzBg.setDensity", _fish);
+        ScheduleSave();
+    }
+
+    // "auto" defers to prefers-reduced-motion (js/pond.js owns that logic);
+    // full/reduced are the manual hammers.
+    private async Task SetMotion(string m)
+    {
+        _motion = m is "full" or "reduced" ? m : "auto";
+        await JS.InvokeVoidAsync("DotJazzBg.setMotion", _motion);
         ScheduleSave();
     }
 
@@ -174,6 +187,7 @@ public partial class Home
         await JS.InvokeVoidAsync("DotJazzTheme.setLight", _light);
         await JS.InvokeVoidAsync("DotJazzBg.set", _bg);
         await JS.InvokeVoidAsync("DotJazzBg.setDensity", _fish);
+        await JS.InvokeVoidAsync("DotJazzBg.setMotion", _motion);
         _idleRef = DotNetObjectReference.Create(this);
         await ArmIdleWatcher();
         await ApplyView();
@@ -225,6 +239,7 @@ public partial class Home
         _light = s.Theme == "light";
         _bg = s.Background is "grid" or "koi" or "off" ? s.Background : "koi";
         _fish = Math.Clamp(s.FishCount, 2, 14);
+        _motion = s.Motion is "full" or "reduced" ? s.Motion : "auto";
         _crt = s.Crt;
         _zen = s.HideUI;
     }
@@ -275,6 +290,7 @@ public partial class Home
         Theme = _light ? "light" : "dark",
         Background = _bg,
         FishCount = _fish,
+        Motion = _motion,
         Crt = _crt,
         HideUI = _zen && !_zenAuto,
         DeviceRemapKeys = Session.CaptureDeviceRemapKeys(),
@@ -355,6 +371,7 @@ public partial class Home
             await JS.InvokeVoidAsync("DotJazzTheme.setLight", _light);
             await JS.InvokeVoidAsync("DotJazzBg.set", _bg);
             await JS.InvokeVoidAsync("DotJazzBg.setDensity", _fish);
+            await JS.InvokeVoidAsync("DotJazzBg.setMotion", _motion);
             await ArmIdleWatcher();
             await ApplyView();
             ScheduleSave();   // persist the imported state immediately

@@ -343,6 +343,15 @@
                     click spooks them. After a quiet minute the studio slides away
                     and leaves just the pond; any movement brings it back.</div>
             </div>
+
+            <div class="field">
+                <label>Motion</label>
+                <Segmented Items="@MotionModes" Selected="@_motion" SelectedChanged="@((string v) => SetMotion(v))" />
+                <div class="hint">Auto follows the OS "reduce animations" setting.
+                    Reduced freezes the pond — clicking and feeding still make it
+                    briefly come alive. (Some Linux desktops never forward the OS
+                    setting to the browser; Reduced here is the hammer.)</div>
+            </div>
         }
 
         <div class="field">

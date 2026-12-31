@@ -90,6 +90,13 @@ public sealed class SettingsService
         /// it back; the boot script restores the hidden state pre-paint.</summary>
         public bool HideUI { get; set; }
 
+        /// <summary>Pond motion: "auto" (default; follow the OS
+        /// prefers-reduced-motion), "full" or "reduced". The pond script in
+        /// js/pond.js reads this field by the same strings — keep them in
+        /// step. Manual override because some browsers (Chromium on Linux)
+        /// never forward the desktop's reduce-animations toggle.</summary>
+        public string Motion { get; set; } = "auto";
+
         /// <summary>UTC round-trip ("O") stamp of the last save; shown in the
         /// settings modal and carried through export files.</summary>
         public string? SavedAt { get; set; }
@@ -155,6 +162,7 @@ public sealed class SettingsService
         s.Collapsed ??= new();
         s.DeviceRemapKeys ??= new();
         if (s.Background is not ("grid" or "koi" or "off")) s.Background = "koi";
+        if (s.Motion is not ("auto" or "full" or "reduced")) s.Motion = "auto";
         s.FishCount = Math.Clamp(s.FishCount, 2, 14);
         foreach (var (k, v) in s.DeviceRemapKeys.ToList())
             if (v is null) s.DeviceRemapKeys[k] = new();

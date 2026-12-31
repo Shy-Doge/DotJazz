@@ -80,6 +80,12 @@ function wrapDevice(device, ordinal = 0) {
         },
 
         async open() {
+            // Re-arm the input listener too: close() unhooks it, and a
+            // wrapper that gets reopened — or a stream that shares its
+            // native device with a probe which closed first — would
+            // otherwise never hear input reports again. Registering the
+            // same function twice is a DOM no-op.
+            device.addEventListener('inputreport', onInputReport);
             if (!device.opened) await device.open();
         },
 

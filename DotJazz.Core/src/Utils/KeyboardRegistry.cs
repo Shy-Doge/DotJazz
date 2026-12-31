@@ -122,12 +122,15 @@ public static class KeyboardRegistry
                 return keyboard;
             }
 
-            fallback ??= keyboard;   // keep the first; close the later ones
-            fallbackDesc ??= desc;
+            fallback ??= keyboard;   // keep the first; the later ones stay
+            fallbackDesc ??= desc;   // UNDISPOSED on purpose: every probe
             if (probe == ModelProbeResult.Silent)
                 break;               // same transport for every candidate — re-probing just burns timeouts
-            if (!ReferenceEquals(fallback, keyboard))
-                await keyboard.DisposeAsync();
+            // stream here was opened on this SAME device, and disposing
+            // one closes the shared transport (webhid close() calls
+            // device.close()) — deafening whichever keyboard we keep.
+            // The unreferenced wrappers just go idle; their input queues
+            // are capped and harmless.
         }
 
         if (fallback is not null)
