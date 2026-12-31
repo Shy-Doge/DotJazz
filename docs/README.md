@@ -4,12 +4,16 @@ Everything in these docs was reverse-engineered from USB HID captures of real
 Ajazz keyboards (and cross-checked against the vendor's own layout file,
 [`rgb-keyboard-ak980.xml`](rgb-keyboard-ak980.xml)) — except
 [sino-protocol.md](sino-protocol.md), reversed from the SinoWealth vendor
-binary (`OemDrv.exe`) that AULA ships with the F65–F108 line. Nothing here
-is official vendor documentation.
+binary (`OemDrv.exe`) that AULA ships with the F65–F108 line, and
+[mouse-protocol.md](mouse-protocol.md), the ControlHub protocol behind the
+Attack Shark mice. Nothing here is official vendor documentation.
 
 > ⚠️ All commands have been **confirmed on real hardware only for the AK980
-> Pro — wired (USB cable) and over its 2.4 GHz dongle**. Other models are
-> implemented from captures but unproven — see [keyboards.md](keyboards.md).
+> Pro — wired (USB cable) and over its 2.4 GHz dongle — and for the AULA F99
+> over its 2.4 GHz dongle** (RGB, remap, macros; see
+> [sino-protocol.md](sino-protocol.md) for the per-field caveats). Other
+> models are implemented from captures but unproven —
+> see [keyboards.md](keyboards.md).
 
 ## Which protocol?
 
@@ -36,6 +40,8 @@ flowchart TD
 | [gif-upload.md](gif-upload.md) | Screen GIF upload: RGB565 frames, header, chunking, aux collection |
 | [system-commands.md](system-commands.md) | Response level, sleep timer (`0x17`), time sync (`0x28`), battery, and the 2.4 G radio category protocol |
 | [keyboards.md](keyboards.md) | Model matrix, device matching, adding a new model |
+| [devices.md](devices.md) | User-facing supported-device matrix: identities, feature support, verification status |
+| [mouse-protocol.md](mouse-protocol.md) | ControlHub protocol (Attack Shark mice): DPI, report rate, LED, battery |
 
 ## Conventions used in all docs
 

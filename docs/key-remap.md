@@ -3,7 +3,9 @@
 Remaps any key to output a different HID keycode. Wired Standard family
 (AK980 confirmed); over the 2.4 G dongle remapping uses per-key `03 04`
 assignment frames instead — see the "2.4 G category protocol" section of
-[system-commands.md](system-commands.md).
+[system-commands.md](system-commands.md). SinoWealth boards (AULA F99
+family) don't use this command at all — they remap through 4-byte records
+in the matrix block, see [sino-protocol.md](sino-protocol.md).
 
 The same table also carries **macro triggers**: a slot can hold
 `[06 slot mode count]` instead of a keycode record — see
@@ -11,9 +13,20 @@ The same table also carries **macro triggers**: a slot can hold
 
 ## Key indices
 
-Every physical key has a **`key_index` from 1 to 123**, defined by the vendor
-layout file [`rgb-keyboard-ak980.xml`](rgb-keyboard-ak980.xml) (transcribed
-into `KeyboardLayout.cs`). The remapped output is a standard **HID usage code**
+Every physical key has a **`key_index`**, and the numbering is **per model
+family** — never interchange them:
+
+| Deck | Source | Range | Example |
+|---|---|---|---|
+| AK980 family (`KeyboardLayout.cs`) | vendor layout file [`rgb-keyboard-ak980.xml`](rgb-keyboard-ak980.xml) | 1–123 | `I` = 45, `J` = 62 |
+| AULA F99 (`AulaF99Layout.cs`) | the family's `KB.ini` matrix/light numbering | 0–112 | `Esc` = 0, `J` = 45 |
+
+The studio renders the deck of the connected board, and resolving a key's
+**own HID code** (which the radio reassignment needs to *clear* a remap)
+goes through the same active deck — on the F99 index 45 means `J`, while
+on the AK980 it means `I`.
+
+The remapped output is always a standard **HID usage code**
 (e.g. `0x04` = A, `0x17` = T).
 
 ## Session

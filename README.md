@@ -1,5 +1,7 @@
 # DotJazz
 
+![DotJazz Studio — AK980 Pro connected, RGB Effects panel open with the colour swatch bar](assets/screenshot.png)
+
 **▶ Try it in your browser: [DotJazz Studio](https://shy-doge.github.io/DotJazz/)**
 — the web configurator, no install (Chrome or Edge only; needs WebHID).
 
@@ -27,61 +29,35 @@ flowchart LR
     CORE --> BLZ["DotJazz.Blazor<br/>browser studio (WASM)"]
 ```
 
-## Supported keyboards
+## Supported devices
 
-> ⚠️ **Verification status:** implementations exist for every model below and
-> they should all work, but everything has **only been confirmed on real
-> hardware for the AK980 Pro — wired (USB cable) and over the 2.4 GHz
-> dongle**. The others are built from USB captures and the vendor layout
-> file — treat them as likely-working, not proven.
+Confirmed on real hardware: the **AK980 Pro** — USB cable *and* 2.4 GHz
+dongle — and the **AULA F99** over its 2.4 GHz dongle (RGB, key remaps,
+macros all confirmed on a community board). Also implemented, from USB
+captures and vendor layout files: the **AK820**, **AK35I** and **F75 Max**,
+the F99's wired sibling, and Attack Shark mice (R11 Ultra class,
+confirmed).
 
-The AK980 Pro is **one keyboard with three ways to talk to the PC** — a
-physical switch selects **USB cable**, **2.4 GHz dongle**, or **Bluetooth**.
-They enumerate as different devices — and on the dongle the keyboard even
-speaks a **different protocol family** (short checksummed "category" frames
-instead of the wired `04`-protocol session, which the dongle answers
-locally) — hence separate entries below. Both the cable and the dongle are
-confirmed; over radio GIF upload is impossible (33-byte frames), everything
-else works, including battery.
+The AK980 Pro is one keyboard with three connections — cable, 2.4 GHz
+dongle, Bluetooth — and the dongle even speaks a different protocol family
+(short checksummed category frames the dongle answers locally). The AULA F99
+is not an Ajazz board at all: it's the SinoWealth block protocol (whole
+config/palette/matrix/macro blocks, model verified over the wire before any
+write).
 
-| Model | Connection | VID:PID | Usage page | Protocol | RGB | Remap | Macros | Resp. level | GIF screen | Battery | Verified |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| AK980 Pro | USB cable | `0C45:8009` | `FF13` (+ aux `FF68`) | Standard | ✅ | ✅ | ✅ | ✅ | 240×135, 140 frames | — | ✅ |
-| AK980 Pro | 2.4 GHz dongle | `0C45:FEFE` | `FF60` | Radio categories | ✅ | ✅ | ✅ | ✅ | — (no, over radio) | ✅ | ✅ |
-| AK980 Pro | Bluetooth | — | — | — | — | — | — | — | — | — | ❌ (not implemented) |
-| AK820 | USB | `320F:505B` | `FF1C` | Direct | ✅ | — | — | — | 320×240 | — | ❌ |
-| AK35I | USB | `0C45:8009` | `FF13` | Standard | ✅ | — | — | — | — | — | ❌ |
-| F75 Max | USB | `0C45:800A` | `FF13` | Standard | ✅ | — | — | — | — | — | ❌ |
-| AULA F99 | USB cable | `258A:010C` | `FF00` | SinoWealth | ✅ | ✅ | ✅ | — | — | — | ❌ |
-| AULA F99 | 2.4 GHz dongle | `3554:FA09` | `FF02` | SinoWealth | ✅ | ✅ | ✅ | — | — | ✅ | ❌ |
+Full model matrix — VID:PID, usage pages, per-feature support — lives in
+**[docs/devices.md](docs/devices.md)**.
 
-The AULA F99 is **not** an Ajazz board — it's the SinoWealth "010C" family
-(the vendor ships `OemDrv.exe` for it), a completely different block
-protocol: no session, whole config/palette/matrix/macro blocks over 520-byte
-wired feature reports or checksummed 20-byte radio frames
-([docs/sino-protocol.md](docs/sino-protocol.md)). Several AULA models share
-its USB ids, so it verifies its model over the wire before writing.
+## Mice
 
-Adding a model = one small class declaring VID/PID, usage page and a feature
-bitmask — see [docs/keyboards.md](docs/keyboards.md).
-
-## Supported mice
-
-Same CLI, same hot-reloaded `config.toml` — mice live in `[mice.<id>]` tables.
-Mice speak the **ControlHub** protocol (the Attack Shark vendor hub / web app
-protocol, reverse-engineered in [docs/mouse-protocol.md](docs/mouse-protocol.md)).
-
-| Model | Connection | VID:PID | Protocol | Battery | DPI | Report rate | Light | Verified |
-|---|---|---|---|---|---|---|---|---|
-| Attack Shark R11 Ultra | 2.4 GHz / wired | `3554:FB44` (also FB43/F517/F50D/F510/F5F6/F515/F50E/F516) | ControlHub | ✅ | ✅ stages + colors | ✅ 125–8000 Hz | ✅ | ✅ |
-
-The R11 Ultra class covers every ControlHub mouse with the vendor's cid 124
-profile (PAW3395 sensor, up to 42000 DPI); the cid read during the handshake
-identifies the actual variant and is logged if it differs.
-
-Wireless note: when the mouse sleeps (idle), only the dongle answers — DotJazz
-logs "mouse is sleeping" and applies your config on the next poll once you
-move it.
+**Attack Shark** mice speak the **ControlHub** protocol — the language of their
+vendor hub / web app, reverse-engineered in
+[docs/mouse-protocol.md](docs/mouse-protocol.md): DPI stages + per-stage colors,
+125–8000 Hz report rate, LED mode, battery readout. Same CLI, same
+hot-reloaded `config.toml` — mice live in `[mice.<id>]` tables. The
+**R11 Ultra** class (ControlHub cid 124, PAW3395, up to 42000 DPI) is
+confirmed on real hardware; a sleeping mouse answers only through the dongle,
+and DotJazz applies its config on the next poll once you move it.
 
 ## Quick start — CLI
 
@@ -142,7 +118,8 @@ The reverse-engineered wire format lives in [`docs/`](docs/README.md):
 - [Direct protocol](docs/direct-protocol.md) — unframed writes (AK820)
 - [SinoWealth protocol](docs/sino-protocol.md) — the AULA F99 family: 520-byte
   wired feature blocks, 20-byte radio frames, config/palette/matrix/macros
-- [RGB](docs/rgb.md) — effect code tables, payload layout, speed inversion
+- [RGB](docs/rgb.md) — effect code tables, payload layout, the rainbow
+  ("colourful") flag per family, F99 self-define per-key colours, speed inversion
 - [Key remap](docs/key-remap.md) — the 0x11 table upload and slot math
 - [Macros](docs/macros.md) — the on-board macro table: image layout, wired
   `04 19`/`04 15` flow, radio `09 1C` chunks, keymap trigger records
@@ -150,6 +127,8 @@ The reverse-engineered wire format lives in [`docs/`](docs/README.md):
 - [System commands](docs/system-commands.md) — response level, sleep timer, time sync,
   battery, and the **2.4 G "category" protocol** (the dongle's whole frame set)
 - [Keyboards & registry](docs/keyboards.md) — model matrix, matching, adding models
+- [Supported devices](docs/devices.md) — the full user-facing device matrix
+  with verification status
 - [`rgb-keyboard-ak980.xml`](docs/rgb-keyboard-ak980.xml) — vendor layout file the
   key-index mapping was transcribed from
 
@@ -161,8 +140,8 @@ vendor layout file are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md
 ## Disclaimer
 
 This is unofficial, reverse-engineered tooling, confirmed on an AK980 Pro
-(wired and 2.4 GHz dongle) only — other models are implemented from
-captures but unproven.
+(wired and 2.4 GHz dongle) and an AULA F99 (2.4 GHz dongle) — other models
+are implemented from captures but unproven.
 Sending undocumented HID reports to any device always carries some risk.
 Use at your own risk; and don't blame the keyboard if a firmware update
 changes everything.

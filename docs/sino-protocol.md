@@ -12,8 +12,13 @@ Sinowealth controller agree byte for byte).
 
 > ⚠️ **Verification status:** the wire mechanics and every command/block
 > layout were confirmed from the binary and third-party captures on real
-> F87/F99-Pro hardware — but **nothing here has run on real hardware from
-> DotJazz yet** (the author doesn't own the keyboard).
+> F87/F99-Pro hardware. **The 2.4 G dongle transport is now confirmed from
+> DotJazz on real F99 hardware** (RGB effects and colours, key remaps,
+> macros). The wired feature-report transport runs the same block layer and
+> is expected to work but has no separate confirmation yet; the fields the
+> body below marks *"binary-derived only"* (system mode `0x1B`, win lock
+> `0x0F`, factory-reset marker `0x38/0x39`, per-key brightness `0x75`)
+> still await their individual hardware checks.
 
 ## Devices
 

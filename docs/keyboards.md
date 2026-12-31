@@ -1,12 +1,14 @@
 # Keyboards & the registry
 
 > ⚠️ **Verification status:** every model below is implemented from USB
-> captures, but only the **AK980 Pro — wired (USB cable) and over its
-> 2.4 GHz dongle** — has been confirmed on real hardware. Everything else is
-> expected to work — unproven. The AULA F99 goes one step further: its
-> protocol was reversed from the vendor binary (`OemDrv.exe`) and
-> cross-checked against third-party captures, but never driven from here —
-> see [sino-protocol.md](sino-protocol.md).
+> captures; confirmed on real hardware are the **AK980 Pro — wired (USB
+> cable) and over its 2.4 GHz dongle** — and the **AULA F99 over its
+> 2.4 GHz dongle** (RGB, remap, macros, confirmed by a community user).
+> The F99 protocol itself was reversed from the vendor binary
+> (`OemDrv.exe`) and cross-checked against third-party captures; its
+> **wired** transport runs the same family implementation through 520-byte
+> feature reports and is expected to work, but hasn't been individually
+> confirmed — see [sino-protocol.md](sino-protocol.md).
 
 ## The AK980 Pro: one keyboard, three connections
 
@@ -42,8 +44,8 @@ flash image, `09 1C` chunked — see [macros.md](macros.md)).
 | AK820 | USB | `0x320F` | `0x505B` | `0xFF1C` | — | Direct | 320×240 | — | ❌ |
 | AK35I | USB | `0x0C45` | `0x8009` | `0xFF13` | — | Standard | — | — | ❌ |
 | F75 Max | USB | `0x0C45` | `0x800A` | `0xFF13` | — | Standard | — | — | ❌ |
-| AULA F99 | USB cable | `0x258A` | `0x010C` | `0xFF00` | — | SinoWealth | — | 20 ms | ❌ |
-| AULA F99 | 2.4 GHz dongle | `0x3554` | `0xFA09` | `0xFF02` | — | SinoWealth | — | 15 ms | ❌ |
+| AULA F99 | USB cable | `0x258A` | `0x010C` | `0xFF00` | — | SinoWealth | — | 20 ms | ❌ (assumed) |
+| AULA F99 | 2.4 GHz dongle | `0x3554` | `0xFA09` | `0xFF02` | — | SinoWealth | — | 15 ms | ✅ |
 
 ### Feature support
 
@@ -54,18 +56,27 @@ flash image, `09 1C` chunked — see [macros.md](macros.md)).
 | AK820 | ✅ | ✅ | ✅ | — | — | — | — | — |
 | AK35I | ✅ | ✅ | — | — | — | — | — | — |
 | F75 Max | ✅ | ✅ | — | — | — | — | — | — |
-| AULA F99 (USB) | ✅ | — | — | — | —† | ✅ | ✅ | — |
-| AULA F99 (dongle) | ✅ | — | — | — | —† | ✅ | ✅ | ✅ |
+| AULA F99 (USB) | ✅ | — | — | — | ✅ | ✅ | ✅ | — |
+| AULA F99 (dongle) | ✅ | — | — | — | ✅ | ✅ | ✅ | ✅ |
 
 \* GIF upload needs the wired connection: the radio's 33-byte category
 frames can't carry LCD images at usable rates (the vendor app doesn't
 offer it over 2.4 G either). The studio hides the button automatically
 where the connection lacks the feature flag.
 
-† The F99 *does* store a sleep timer (config byte `0x18`, 30-second units) —
-it just isn't exposed: the repo's `SleepTime` choices (0/1/5/30 min) don't
-map 1:1 onto the family's units and the vendor UI's 1–20 minute range, and
-guessing the unit would sleep the board at a surprising time.
+### System-page features
+
+The newer per-model system controls, gated by their own feature flags:
+
+| Model | Fn behaviour | OS-shortcut guards | Debounce | System mode | Win lock | Factory reset |
+|---|---|---|---|---|---|---|
+| AK980 Pro (USB + dongle) | ✅ | ✅ Win / Alt+Tab / Alt+F4 | — | — | — | — |
+| AULA F99 (USB + dongle) | — | — | ✅ | ✅‡ | ✅‡ | ✅‡ |
+
+‡ Wired exactly as the vendor binary does (config bytes `0x1B`, `0x0F`,
+`0x38/0x39`) but each field individually still awaits its hardware
+confirmation — the *"binary-derived only"* notes in
+[sino-protocol.md](sino-protocol.md).
 
 > **AK35I and AK980 Pro share VID:PID `0C45:8009`.** They are told apart by the
 > product-name substring in the registry (`"AK35"` vs `"AK980"`), so the name
@@ -108,6 +119,8 @@ opens the aux stream if the model declares one.
 ## Feature flags
 
 `KeyboardFeatures` (in `DotJazz.Core/src/Enums/`): `Rgb`, `TimeSync`,
-`GifUpload`, `ResponseLevel`, `SleepTimer`, `KeyRemap`. The command layer
+`GifUpload`, `ResponseLevel`, `SleepTimer`, `KeyRemap`, `Battery`, `Macros`,
+and the system-page flags `Debounce`, `FnSwitch`, `SystemToggles`,
+`SystemMode`, `WinLock`, `FactoryReset`. The command layer
 checks the flag first and throws `NotSupportedException` for anything the model
 doesn't advertise — the UI uses the same flags to hide unavailable controls.

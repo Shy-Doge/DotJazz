@@ -1,5 +1,10 @@
 # Macros (`0x19`/`0x15` wired, `09 1C` radio)
 
+> This document covers the **Ajazz** macro table. The AULA F99 family
+> (SinoWealth) stores its macros differently — a directory block with UTF-16
+> names, up to 4096 B, driven through `0x05`/`0x03` — see the Macros section
+> of [sino-protocol.md](sino-protocol.md).
+
 The AK980 keeps a table of playable macros **in its own flash**. Both
 connections store the **identical image** and differ only in how it is
 framed. The image and the radio chunking were reversed from the vendor's
